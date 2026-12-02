@@ -133,14 +133,43 @@ export async function POST(request: Request) {
 
       const { dispatchWorkflowNotification } = await import('@/lib/notifications/dispatcher');
 
-      // Find HOD of department
-      const { data: hodProfile } = await supabaseAdmin
-        .from('profiles')
-        .select('id, name, email')
-        .eq('department_id', caller.profile.department_id)
-        .eq('role', 'hod')
-        .limit(1)
-        .single();
+      // Find department name & HOD of department
+      let departmentName = 'Academic Department';
+      let deptHodId: string | null = null;
+
+      if (caller.profile.department_id) {
+        const { data: deptRow } = await supabaseAdmin
+          .from('departments')
+          .select('department_name, hod_id')
+          .eq('id', caller.profile.department_id)
+          .maybeSingle();
+
+        if (deptRow?.department_name) {
+          departmentName = deptRow.department_name;
+        }
+        deptHodId = deptRow?.hod_id || null;
+      }
+
+      let hodProfile: { id: string; name: string; email: string } | null = null;
+      if (caller.profile.department_id) {
+        const { data: hodByDept } = await supabaseAdmin
+          .from('profiles')
+          .select('id, name, email')
+          .eq('department_id', caller.profile.department_id)
+          .eq('role', 'hod')
+          .limit(1)
+          .maybeSingle();
+        hodProfile = hodByDept;
+      }
+
+      if (!hodProfile && deptHodId) {
+        const { data: hodById } = await supabaseAdmin
+          .from('profiles')
+          .select('id, name, email')
+          .eq('id', deptHodId)
+          .maybeSingle();
+        hodProfile = hodById;
+      }
 
       if (hodProfile) {
         await dispatchWorkflowNotification({
@@ -155,7 +184,7 @@ export async function POST(request: Request) {
           endDate: appData?.to_date || '',
           totalDays: appData?.days || 1,
           reason: message,
-          department: caller.profile.department_id || undefined,
+          department: departmentName,
         });
       }
     } catch (notifErr) {

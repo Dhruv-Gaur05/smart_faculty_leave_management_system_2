@@ -90,7 +90,11 @@ export const PrintablePassSlipModal: React.FC<PrintablePassSlipModalProps> = ({
         </div>
 
         {/* Printable Pass Document Body */}
-        <div ref={printRef} className="p-6 sm:p-8 bg-white text-slate-900 space-y-6 print:p-6 print:space-y-4">
+        <div
+          ref={printRef}
+          id="printable-pass-slip"
+          className="p-6 sm:p-8 bg-white text-slate-900 space-y-6 print:p-6 print:space-y-4"
+        >
           {/* Header Banner */}
           <div className="border-b-2 border-slate-900 pb-4">
             <div className="flex items-center justify-between gap-4">
@@ -266,7 +270,12 @@ export const PrintablePassSlipModal: React.FC<PrintablePassSlipModalProps> = ({
 
               <div className="pt-2 border-t border-blue-200/80 flex items-center justify-between">
                 <div>
-                  <span className="text-[10px] font-bold text-slate-900 block">Head of Department (CSE)</span>
+                  <span className="text-[10px] font-bold text-slate-900 block">
+                    Head of Department (HOD)
+                  </span>
+                  <span className="text-[9px] text-slate-600 font-medium block">
+                    {leave.department || 'Academic Department'}
+                  </span>
                   <span className="text-[9px] text-slate-500 font-mono">Competent Sanctioning Authority</span>
                 </div>
                 {leave.hodSignatureUrl ? (
@@ -320,6 +329,29 @@ export const PrintablePassSlipModal: React.FC<PrintablePassSlipModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Print Isolation Styling */}
+      <style jsx global>{`
+        @media print {
+          body * {
+            visibility: hidden;
+          }
+          #printable-pass-slip,
+          #printable-pass-slip * {
+            visibility: visible;
+          }
+          #printable-pass-slip {
+            position: absolute;
+            left: 0;
+            top: 0;
+            width: 100%;
+            margin: 0;
+            padding: 15mm;
+            border: none;
+            box-shadow: none;
+          }
+        }
+      `}</style>
     </div>
   );
 };

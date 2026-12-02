@@ -83,7 +83,7 @@ export default function HodPortalPage() {
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [selectedItem, setSelectedItem] = useState<LeaveRequest | null>(null);
-  const [commentInput, setCommentInput] = useState('');
+  const [commentsById, setCommentsById] = useState<Record<string, string>>({});
   const [recordFilter, setRecordFilter] = useState<'all' | 'pending' | 'reviewed'>('all');
 
   // Add Faculty Modal
@@ -109,7 +109,7 @@ export default function HodPortalPage() {
 
   const fetchHodPayload = async (targetDeptId: string | null) => {
     const [liveApps, deptStats, deptMeta, facultyRoster, apiReady] = await Promise.all([
-      getHodDepartmentApplications(),
+      getHodDepartmentApplications(targetDeptId),
       getDepartmentStats(targetDeptId),
       getHodDepartmentInfo(targetDeptId),
       getHodDepartmentFaculty(targetDeptId),
@@ -181,10 +181,11 @@ export default function HodPortalPage() {
     if (newStatus === 'Rejected') dbAction = 'rejected';
     if (newStatus === 'Clarification Requested') dbAction = 'clarification';
 
-    const remarks = commentInput || `Updated by HOD (${newStatus})`;
+    const itemComment = (commentsById[id] || '').trim();
+    const remarks = itemComment || `Updated by HOD (${newStatus})`;
 
     if (user?.id) {
-      const result = await recordHodDecision(id, user.id, dbAction, remarks);
+      const result = await recordHodDecision(id, user.id, dbAction, remarks, session?.access_token);
       if (!result.success) {
         showFeedback('error', `Failed to update application: ${result.error || 'Database error'}`);
         setProcessingId(null);
@@ -192,17 +193,34 @@ export default function HodPortalPage() {
       }
     }
 
+    const nowIso = new Date().toISOString();
     setRequests((prev) =>
       prev.map((req) =>
         req.id === id
-          ? { ...req, status: newStatus, hodComment: remarks }
+          ? {
+              ...req,
+              status: newStatus,
+              hodComment: remarks,
+              approvalsHistory: [
+                ...(req.approvalsHistory || []),
+                {
+                  action: dbAction,
+                  remarks,
+                  action_time: nowIso,
+                },
+              ],
+            }
           : req
       )
     );
 
     showFeedback('success', `Application ${id} status updated to "${newStatus}" and recorded in Supabase audit.`);
-    setSelectedItem(null);
-    setCommentInput('');
+    if (selectedItem?.id === id) setSelectedItem(null);
+    setCommentsById((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     setProcessingId(null);
   };
 
@@ -577,10 +595,11 @@ export default function HodPortalPage() {
                                 ? 'Override clarification / add decision remarks...'
                                 : 'Add HOD review comments or substitution remarks...'
                             }
-                            value={selectedItem?.id === item.id ? commentInput : ''}
+                            value={commentsById[item.id] || ''}
                             onChange={(e) => {
+                              const val = e.target.value;
                               setSelectedItem(item);
-                              setCommentInput(e.target.value);
+                              setCommentsById((prev) => ({ ...prev, [item.id]: val }));
                             }}
                             className="flex-1 py-2 px-3 text-xs border border-slate-300 focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 rounded-lg bg-white text-slate-900 placeholder:text-slate-500 font-medium shadow-2xs"
                           />
@@ -710,6 +729,7 @@ export default function HodPortalPage() {
           <div id="reports">
             <LeaveReportManager
               initialDepartment={hodDisplayDept}
+              hodDepartmentId={profile?.department_id}
               isHodScope={true}
             />
           </div>

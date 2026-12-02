@@ -25,6 +25,16 @@ export interface LeaveEmailPayload {
   actionButtonText: string;
 }
 
+function escapeHtml(text: string | undefined | null): string {
+  if (!text) return '';
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /**
  * Generate official Bikaner Technical University HTML Email template
  */
@@ -36,7 +46,7 @@ export function generateBtuEmailHtml(payload: LeaveEmailPayload): string {
 <html>
 <head>
   <meta charset="utf-8">
-  <title>${payload.subject}</title>
+  <title>${escapeHtml(payload.subject)}</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; margin: 0; padding: 24px; color: #0f172a; }
     .container { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; border: 1px solid #e2e8f0; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); }
@@ -45,7 +55,7 @@ export function generateBtuEmailHtml(payload: LeaveEmailPayload): string {
     .sub-crest { font-size: 11px; color: #cbd5e1; text-transform: uppercase; letter-spacing: 2px; margin-top: 4px; font-weight: 600; }
     .body { padding: 32px 28px; }
     .headline { font-size: 18px; font-weight: 700; color: #0f172a; margin-top: 0; margin-bottom: 8px; }
-    .badge { display: inline-block; padding: 4px 12px; border-radius: 9999px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; background-color: ${statusBadge.bgColor}; color: ${statusBadge.color}; margin-bottom: 20px; }
+    .badge { display: inline-block; padding: 4px 12px; border-radius: 9999px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; background-color: ${escapeHtml(statusBadge.bgColor)}; color: ${escapeHtml(statusBadge.color)}; margin-bottom: 20px; }
     .table-box { width: 100%; border-collapse: collapse; margin: 20px 0; border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden; }
     .table-box td { padding: 10px 14px; font-size: 13px; border-bottom: 1px solid #f1f5f9; }
     .table-box td.label { font-weight: 600; color: #475569; width: 38%; background-color: #f8fafc; }
@@ -62,29 +72,29 @@ export function generateBtuEmailHtml(payload: LeaveEmailPayload): string {
       <p class="sub-crest">Office of Academic Affairs • Faculty Leave Governance</p>
     </div>
     <div class="body">
-      <p style="font-size: 13px; color: #64748b; margin-top: 0;">Dear ${recipientName},</p>
-      <h2 class="headline">${headline}</h2>
+      <p style="font-size: 13px; color: #64748b; margin-top: 0;">Dear ${escapeHtml(recipientName)},</p>
+      <h2 class="headline">${escapeHtml(headline)}</h2>
       <div>
-        <span class="badge">${statusBadge.label}</span>
+        <span class="badge">${escapeHtml(statusBadge.label)}</span>
       </div>
       
       <table class="table-box">
         <tr>
           <td class="label">Application Reference</td>
-          <td class="value" style="font-family: monospace; font-weight: bold; color: #1e3a8a;">#${details.applicationId.slice(0, 8).toUpperCase()}</td>
+          <td class="value" style="font-family: monospace; font-weight: bold; color: #1e3a8a;">#${escapeHtml(details.applicationId.slice(0, 8).toUpperCase())}</td>
         </tr>
         <tr>
           <td class="label">Faculty Member</td>
-          <td class="value">${details.facultyName}</td>
+          <td class="value">${escapeHtml(details.facultyName)}</td>
         </tr>
-        ${details.department ? `<tr><td class="label">Department</td><td class="value">${details.department}</td></tr>` : ''}
+        ${details.department ? `<tr><td class="label">Department</td><td class="value">${escapeHtml(details.department)}</td></tr>` : ''}
         <tr>
           <td class="label">Leave Category</td>
-          <td class="value"><strong>${details.leaveType}</strong></td>
+          <td class="value"><strong>${escapeHtml(details.leaveType)}</strong></td>
         </tr>
         <tr>
           <td class="label">Sanctioned Period</td>
-          <td class="value">${details.startDate} to ${details.endDate}</td>
+          <td class="value">${escapeHtml(details.startDate)} to ${escapeHtml(details.endDate)}</td>
         </tr>
         <tr>
           <td class="label">Net Duration</td>
@@ -92,13 +102,13 @@ export function generateBtuEmailHtml(payload: LeaveEmailPayload): string {
         </tr>
         <tr>
           <td class="label">Academic Purpose</td>
-          <td class="value">${details.reason}</td>
+          <td class="value">${escapeHtml(details.reason)}</td>
         </tr>
-        ${details.hodRemarks ? `<tr><td class="label">HOD Remarks</td><td class="value" style="font-style: italic; color: #0f172a;">"${details.hodRemarks}"</td></tr>` : ''}
+        ${details.hodRemarks ? `<tr><td class="label">HOD Remarks</td><td class="value" style="font-style: italic; color: #0f172a;">"${escapeHtml(details.hodRemarks)}"</td></tr>` : ''}
       </table>
 
       <div class="button-wrap">
-        <a href="${actionUrl}" class="btn" target="_blank">${actionButtonText}</a>
+        <a href="${escapeHtml(actionUrl)}" class="btn" target="_blank">${escapeHtml(actionButtonText)}</a>
       </div>
     </div>
     <div class="footer">

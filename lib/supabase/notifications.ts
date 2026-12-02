@@ -129,19 +129,23 @@ export async function createUserNotification(
 }
 
 /**
- * Mark a single notification as read
+ * Mark a single notification as read (optionally scoped to userId)
  */
-export async function markNotificationAsRead(id: string): Promise<boolean> {
+export async function markNotificationAsRead(id: string, userId?: string): Promise<boolean> {
   try {
     const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
     const client = getSupabaseAdminClient();
-    await client.from('notifications').update({ is_read: true }).eq('id', id);
+    let query = client.from('notifications').update({ is_read: true }).eq('id', id);
+    if (userId) {
+      query = query.eq('user_id', userId);
+    }
+    await query;
   } catch {
     // Continue to fallback
   }
 
   const all = readFallbackNotifications();
-  const target = all.find((n) => n.id === id);
+  const target = all.find((n) => n.id === id && (!userId || n.userId === userId));
   if (target) {
     target.isRead = true;
     writeFallbackNotifications(all);

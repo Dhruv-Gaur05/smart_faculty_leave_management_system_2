@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 
 export default function ForgotPasswordPage() {
-  const { resetPasswordForEmail } = useAuth();
+  const { resetPasswordForEmail, isLiveSupabase } = useAuth();
 
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -149,25 +149,37 @@ export default function ForgotPasswordPage() {
             </button>
           </form>
 
-          {/* Direct Reset Option for Local Dev / Institutional Accounts */}
-          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-              <ShieldAlert className="w-4 h-4 text-blue-900" />
-              <span>Direct Institutional Password Reset & Generator</span>
+          {/* Recovery Guidance / Demo Direct Reset */}
+          {isLiveSupabase ? (
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <ShieldAlert className="w-4 h-4 text-blue-900" />
+                <span>Need Immediate Credential Assistance?</span>
+              </div>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                For institutional account security, password updates require clicking the verification link sent to your email. If your university inbox cannot receive recovery mail, contact a <strong>System Administrator</strong> to issue a temporary password reset from the Admin Directory.
+              </p>
             </div>
-            <p className="text-[11px] text-slate-600 leading-relaxed">
-              If your university email does not receive external delivery or for instant credential updates, you can generate and set your new password directly:
-            </p>
-            <div className="pt-1">
-              <Link
-                href={email.trim() ? `/reset-password?email=${encodeURIComponent(email.trim())}` : '/reset-password'}
-                className="w-full inline-flex items-center justify-center py-2 px-3 bg-white hover:bg-slate-100 border border-slate-300 text-blue-950 font-bold text-xs rounded-lg transition-colors shadow-2xs gap-1.5"
-              >
-                <KeyRound className="w-3.5 h-3.5 text-blue-900" />
-                <span>Open Password Generator & Direct Reset</span>
-              </Link>
+          ) : (
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3.5 space-y-2">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                <ShieldAlert className="w-4 h-4 text-blue-900" />
+                <span>Demo Mode: Direct Password Generator</span>
+              </div>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                In local demo mode, you can preview the password strength evaluator and generator directly:
+              </p>
+              <div className="pt-1">
+                <Link
+                  href={email.trim() ? `/reset-password?email=${encodeURIComponent(email.trim())}` : '/reset-password'}
+                  className="w-full inline-flex items-center justify-center py-2 px-3 bg-white hover:bg-slate-100 border border-slate-300 text-blue-950 font-bold text-xs rounded-lg transition-colors shadow-2xs gap-1.5"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-blue-900" />
+                  <span>Open Password Generator</span>
+                </Link>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Navigation Links */}
           <div className="border-t border-slate-200 pt-4 text-center">

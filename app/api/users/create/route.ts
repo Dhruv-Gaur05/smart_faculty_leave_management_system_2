@@ -166,18 +166,32 @@ export async function POST(request: Request) {
       deptNameDisplay = deptRow.department_name;
     }
 
-    // 6. Check for duplicate email or employee ID in profiles
-    const { data: existingProfile } = await supabaseAdmin
-      .from('profiles')
-      .select('id, email, employee_id')
-      .or(`email.eq.${email},employee_id.eq.${employeeId}`)
-      .maybeSingle();
+    // 6. Check for duplicate email or employee ID in profiles using separate safe queries
+    const [{ data: existingByEmail }, { data: existingByEmpId }] = await Promise.all([
+      supabaseAdmin
+        .from('profiles')
+        .select('id')
+        .eq('email', email)
+        .limit(1)
+        .maybeSingle(),
+      supabaseAdmin
+        .from('profiles')
+        .select('id')
+        .eq('employee_id', employeeId)
+        .limit(1)
+        .maybeSingle(),
+    ]);
 
-    if (existingProfile) {
-      const conflictField =
-        existingProfile.email.toLowerCase() === email ? 'Email address' : 'Employee ID';
+    if (existingByEmail) {
       return NextResponse.json(
-        { error: `${conflictField} is already registered to another staff member.` },
+        { error: 'Email address is already registered to another staff member.' },
+        { status: 409 }
+      );
+    }
+
+    if (existingByEmpId) {
+      return NextResponse.json(
+        { error: 'Employee ID is already registered to another staff member.' },
         { status: 409 }
       );
     }
@@ -232,8 +246,29 @@ export async function POST(request: Request) {
       );
     }
 
-    // 9. If creating an HOD, automatically appoint them on departments.hod_id
+    // 9. If creating an HOD, automatically appoint them on departments.hod_id (and demote previous HOD if replaced)
     if (finalRole === 'hod' && finalDepartmentId) {
+      const { data: existingDept } = await supabaseAdmin
+        .from('departments')
+        .select('hod_id')
+        .eq('id', finalDepartmentId)
+        .maybeSingle();
+
+      if (existingDept?.hod_id && existingDept.hod_id !== newUserId) {
+        const { data: prevHod } = await supabaseAdmin
+          .from('profiles')
+          .select('id, role')
+          .eq('id', existingDept.hod_id)
+          .maybeSingle();
+
+        if (prevHod && prevHod.role === 'hod') {
+          await supabaseAdmin
+            .from('profiles')
+            .update({ role: 'faculty', designation: 'Professor' })
+            .eq('id', prevHod.id);
+        }
+      }
+
       const { error: deptUpdateError } = await supabaseAdmin
         .from('departments')
         .update({ hod_id: newUserId })

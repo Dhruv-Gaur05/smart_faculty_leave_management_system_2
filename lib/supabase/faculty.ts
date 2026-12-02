@@ -216,11 +216,16 @@ export async function getFacultyApplications(facultyId: string): Promise<Detaile
         .order('submitted_at', { ascending: false });
 
       if (!error && data) {
-        return data.map((item) => ({
-          ...item,
-          leave_type: item.leave_types as unknown as LeaveTypeRow,
-          approvals: (item.approvals || []) as unknown as Approval[],
-        })) as DetailedLeaveApplication[];
+        return data.map((item) => {
+          const sortedApprovals = [...((item.approvals || []) as unknown as Approval[])].sort(
+            (a, b) => (a.action_time || '').localeCompare(b.action_time || '')
+          );
+          return {
+            ...item,
+            leave_type: item.leave_types as unknown as LeaveTypeRow,
+            approvals: sortedApprovals,
+          };
+        }) as DetailedLeaveApplication[];
       }
 
       if (error) {
@@ -284,10 +289,13 @@ export async function getFacultyApplicationById(
         .single();
 
       if (!error && data) {
+        const sortedApprovals = [...((data.approvals || []) as unknown as Approval[])].sort(
+          (a, b) => (a.action_time || '').localeCompare(b.action_time || '')
+        );
         return {
           ...data,
           leave_type: data.leave_types as unknown as LeaveTypeRow,
-          approvals: (data.approvals || []) as unknown as Approval[],
+          approvals: sortedApprovals,
         } as DetailedLeaveApplication;
       }
     } catch (err) {
@@ -348,20 +356,20 @@ export async function submitLeaveApplication(params: {
     );
 
     if (targetBalance) {
-      if (targetBalance.remaining <= 0) {
+      if (targetBalance.effectiveRemaining <= 0) {
         return {
           data: null,
           error: new Error(
-            `Annual Quota Exhausted: You have 0 available days remaining for ${targetBalance.type} (Annual Quota: ${targetBalance.total} days, ${targetBalance.used} approved days consumed). You cannot submit further applications for this leave category.`
+            `Annual Quota Exhausted: You have 0 available days remaining for ${targetBalance.type} (Annual Quota: ${targetBalance.total} days, ${targetBalance.used} approved + ${targetBalance.pending} pending). You cannot submit further applications for this leave category.`
           ),
         };
       }
 
-      if (params.days > targetBalance.remaining) {
+      if (params.days > targetBalance.effectiveRemaining) {
         return {
           data: null,
           error: new Error(
-            `Leave Quota Exceeded: You requested ${params.days} day(s), but only have ${targetBalance.remaining} day(s) available for ${targetBalance.type} (Annual Quota: ${targetBalance.total} days, ${targetBalance.used} consumed). Maximum permitted duration is ${targetBalance.remaining} day(s).`
+            `Leave Quota Exceeded: You requested ${params.days} day(s), but only have ${targetBalance.effectiveRemaining} day(s) available for ${targetBalance.type} (${targetBalance.used} approved + ${targetBalance.pending} pending out of ${targetBalance.total} annual quota). Maximum permitted duration is ${targetBalance.effectiveRemaining} day(s).`
           ),
         };
       }
@@ -464,7 +472,8 @@ export async function submitLeaveApplication(params: {
 export async function respondToClarification(
   applicationId: string,
   message: string,
-  accessToken?: string
+  accessToken?: string,
+  facultyId?: string
 ): Promise<{ success: boolean; error: string | null }> {
   const isLive = isSupabaseConfigured();
 
@@ -494,6 +503,37 @@ export async function respondToClarification(
     }
   }
 
-  // Demo fallback
+  // Demo fallback: persist clarification response in localStorage
+  if (typeof window !== 'undefined' && facultyId) {
+    const key = `${LOCAL_STORAGE_PREFIX}${facultyId}`;
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      try {
+        const apps = JSON.parse(raw) as DetailedLeaveApplication[];
+        const updated = apps.map((app) => {
+          if (app.id !== applicationId) return app;
+          return {
+            ...app,
+            status: 'pending' as LeaveApplicationStatus,
+            approvals: [
+              ...(app.approvals || []),
+              {
+                id: `appr-${Date.now()}`,
+                leave_id: app.id,
+                approver_id: facultyId,
+                action: 'clarification' as const,
+                remarks: `[Applicant Clarification]: ${message}`,
+                action_time: new Date().toISOString(),
+              },
+            ],
+          };
+        });
+        localStorage.setItem(key, JSON.stringify(updated));
+      } catch {
+        // Ignore localStorage parse errors
+      }
+    }
+  }
+
   return { success: true, error: null };
 }

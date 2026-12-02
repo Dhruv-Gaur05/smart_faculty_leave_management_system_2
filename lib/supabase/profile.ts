@@ -1,8 +1,10 @@
 import fs from 'fs';
 import path from 'path';
 import { Profile } from '@/types/database';
+import { isServiceRoleConfigured } from '@/lib/supabase/server-admin';
 
 const DATA_FILE = path.join(process.cwd(), 'data', 'profiles.json');
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function readFallbackProfiles(): Profile[] {
   try {
@@ -30,22 +32,25 @@ function writeFallbackProfiles(profiles: Profile[]): void {
  * Fetch profile by user ID or email
  */
 export async function fetchProfileByIdOrEmail(identifier: string): Promise<Profile | null> {
-  // 1. Try Supabase
-  try {
-    const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
-    const client = getSupabaseAdminClient();
-    const { data, error } = await client
-      .from('profiles')
-      .select('*')
-      .or(`id.eq.${identifier},email.eq.${identifier}`)
-      .limit(1)
-      .single();
+  // 1. Try Supabase when service role is configured
+  if (isServiceRoleConfigured()) {
+    try {
+      const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
+      const client = getSupabaseAdminClient();
+      const isUuid = UUID_REGEX.test(identifier.trim());
+      const { data, error } = await client
+        .from('profiles')
+        .select('*')
+        .eq(isUuid ? 'id' : 'email', isUuid ? identifier.trim() : identifier.trim().toLowerCase())
+        .limit(1)
+        .maybeSingle();
 
-    if (!error && data) {
-      return data as Profile;
+      if (!error && data) {
+        return data as Profile;
+      }
+    } catch (err) {
+      console.warn('Error fetching profile from Supabase:', err);
     }
-  } catch {
-    // Continue to fallback
   }
 
   // 2. Fallback store
@@ -63,29 +68,37 @@ export async function saveProfileDetails(
 ): Promise<Profile> {
   let updatedRecord: Profile | null = null;
 
-  // 1. Update in Supabase
-  try {
+  // 1. Update in Supabase when service role is configured
+  if (isServiceRoleConfigured()) {
     const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
     const client = getSupabaseAdminClient();
+    const dbPayload: Record<string, unknown> = {};
+    if (updates.name !== undefined) dbPayload.name = updates.name;
+    if (updates.phone !== undefined) dbPayload.phone = updates.phone;
+    if (updates.avatar_url !== undefined) dbPayload.avatar_url = updates.avatar_url;
+    if (updates.signature_url !== undefined) dbPayload.signature_url = updates.signature_url;
+    if (updates.room_number !== undefined) dbPayload.room_number = updates.room_number;
+    if (updates.emergency_contact !== undefined) dbPayload.emergency_contact = updates.emergency_contact;
+
     const { data, error } = await client
       .from('profiles')
-      .update({
-        phone: updates.phone,
-        avatar_url: updates.avatar_url,
-        signature_url: updates.signature_url,
-        room_number: updates.room_number,
-        emergency_contact: updates.emergency_contact,
-        ...(updates.name ? { name: updates.name } : {}),
-      })
+      .update(dbPayload)
       .eq('id', userId)
       .select()
-      .single();
+      .maybeSingle();
 
-    if (!error && data) {
+    if (error) {
+      console.error('Supabase saveProfileDetails error:', error);
+      throw new Error(
+        error.message.includes('column')
+          ? `Database schema needs profiles_extended.sql migration: ${error.message}`
+          : error.message
+      );
+    }
+
+    if (data) {
       updatedRecord = data as Profile;
     }
-  } catch {
-    // Continue to fallback
   }
 
   // 2. Always sync with fallback local store

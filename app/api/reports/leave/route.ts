@@ -1,15 +1,53 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getLeaveReportData, formatRecordsAsCsv } from '@/lib/reports/leaveReport';
 import { LeaveReportFilter } from '@/types';
+import { isServiceRoleConfigured, verifyRequestCaller } from '@/lib/supabase/server-admin';
 
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
 
+    let enforcedDepartmentId = searchParams.get('departmentId') || 'all';
+
+    if (isServiceRoleConfigured()) {
+      const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
+      if (!caller || authError) {
+        return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
+      }
+      if (caller.profile.role !== 'admin' && caller.profile.role !== 'hod') {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: Only Administrators and HODs can access institutional leave reports.' },
+          { status: 403 }
+        );
+      }
+      // Strictly scope HODs to their own assigned department
+      if (caller.profile.role === 'hod') {
+        if (!caller.profile.department_id) {
+          return NextResponse.json({
+            success: true,
+            count: 0,
+            records: [],
+            stats: {
+              totalApplications: 0,
+              approvedCount: 0,
+              rejectedCount: 0,
+              pendingCount: 0,
+              clarificationCount: 0,
+              totalLeaveDays: 0,
+              totalWorkingDays: 0,
+              categoryBreakdown: {},
+              departmentBreakdown: {},
+            },
+          });
+        }
+        enforcedDepartmentId = caller.profile.department_id;
+      }
+    }
+
     const filters: LeaveReportFilter = {
       year: searchParams.get('year') || 'all',
       month: searchParams.get('month') || 'all',
-      departmentId: searchParams.get('departmentId') || 'all',
+      departmentId: enforcedDepartmentId,
       leaveTypeId: searchParams.get('leaveTypeId') || 'all',
       status: searchParams.get('status') || 'all',
     };

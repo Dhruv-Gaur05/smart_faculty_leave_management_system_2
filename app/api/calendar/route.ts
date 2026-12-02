@@ -5,6 +5,22 @@ import {
   saveBulkAcademicHolidays,
   deleteAcademicHoliday,
 } from '@/lib/supabase/calendar';
+import { isServiceRoleConfigured, verifyRequestCaller } from '@/lib/supabase/server-admin';
+
+async function requireCalendarManager(req: NextRequest) {
+  if (!isServiceRoleConfigured()) return null;
+  const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
+  if (!caller || authError) {
+    return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
+  }
+  if (caller.profile.role !== 'admin' && caller.profile.role !== 'hod') {
+    return NextResponse.json(
+      { success: false, error: 'Forbidden: Only administrators or HODs can modify the academic calendar.' },
+      { status: 403 }
+    );
+  }
+  return null;
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -24,6 +40,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const denied = await requireCalendarManager(req);
+    if (denied) return denied;
+
     const body = await req.json();
 
     // Check if bulk insert
@@ -61,6 +80,9 @@ export async function POST(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   try {
+    const denied = await requireCalendarManager(req);
+    if (denied) return denied;
+
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
 

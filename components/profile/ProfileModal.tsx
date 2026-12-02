@@ -30,7 +30,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   onClose,
   onProfileUpdated,
 }) => {
-  const { user, profile } = useAuth();
+  const { user, profile, session, isLiveSupabase, refreshProfile } = useAuth();
 
   const [activeTab, setActiveTab] = useState<'details' | 'signature'>('details');
   const [loading, setLoading] = useState(false);
@@ -53,12 +53,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
   // Load user profile on open
   useEffect(() => {
     if (!isOpen || !user?.id) return;
+    if (isLiveSupabase && !session?.access_token) return;
 
     let isMounted = true;
     const loadData = async () => {
       setLoading(true);
+      setStatusMessage(null);
+      setHasCanvasSignature(false);
       try {
-        const res = await fetch(`/api/profile?id=${encodeURIComponent(user.id)}`);
+        const res = await fetch(`/api/profile?id=${encodeURIComponent(user.id)}`, {
+          headers: session?.access_token
+            ? { Authorization: `Bearer ${session.access_token}` }
+            : undefined,
+        });
         const data = await res.json();
         if (isMounted && data.success && data.profile) {
           setName(data.profile.name || profile?.name || '');
@@ -81,7 +88,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, user?.id, profile]);
+  }, [isOpen, user?.id, profile, session?.access_token, isLiveSupabase]);
 
   // Handle Photo File Upload (Convert to base64)
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -121,7 +128,22 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  // Canvas Drawing Handlers
+  // Canvas Drawing Handlers (with CSS-to-canvas coordinate scaling)
+  const getCanvasPoint = (
+    canvas: HTMLCanvasElement,
+    e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
+  ) => {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = rect.width > 0 ? canvas.width / rect.width : 1;
+    const scaleY = rect.height > 0 ? canvas.height / rect.height : 1;
+    const clientX = 'touches' in e ? e.touches[0].clientX : e.clientX;
+    const clientY = 'touches' in e ? e.touches[0].clientY : e.clientY;
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY,
+    };
+  };
+
   const startDrawing = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -130,9 +152,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
     setIsDrawing(true);
     setHasCanvasSignature(true);
-    const rect = canvas.getBoundingClientRect();
-    const x = 'touches' in e ? e.touches[0].clientX - rect.left : e.clientX - rect.left;
-    const y = 'touches' in e ? e.touches[0].clientY - rect.top : e.clientY - rect.top;
+    const { x, y } = getCanvasPoint(canvas, e);
 
     ctx.beginPath();
     ctx.moveTo(x, y);
@@ -149,15 +169,17 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const rect = canvas.getBoundingClientRect();
-    const x = 'touches' in e ? e.touches[0].clientX - rect.left : e.clientX - rect.left;
-    const y = 'touches' in e ? e.touches[0].clientY - rect.top : e.clientY - rect.top;
+    const { x, y } = getCanvasPoint(canvas, e);
 
     ctx.lineTo(x, y);
     ctx.stroke();
   };
 
   const stopDrawing = () => {
+    if (isDrawing && canvasRef.current && hasCanvasSignature) {
+      // Automatically mirror the latest drawing into signatureUrl so saving directly works
+      setSignatureUrl(canvasRef.current.toDataURL('image/png'));
+    }
     setIsDrawing(false);
   };
 
@@ -175,7 +197,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     if (!canvas || !hasCanvasSignature) return;
     const dataUrl = canvas.toDataURL('image/png');
     setSignatureUrl(dataUrl);
-    setStatusMessage({ type: 'success', text: 'Handwritten signature captured! Click "Save Changes" to confirm.' });
+    setStatusMessage({ type: 'success', text: 'Handwritten signature captured! Click "Save Profile & Signature" to confirm.' });
   };
 
   // Submit Profile Changes
@@ -183,13 +205,23 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     e.preventDefault();
     if (!user?.id) return;
 
+    // Auto-capture canvas drawing if user drew on the pad right before hitting Save
+    let effectiveSignatureUrl = signatureUrl;
+    if (hasCanvasSignature && canvasRef.current) {
+      effectiveSignatureUrl = canvasRef.current.toDataURL('image/png');
+      setSignatureUrl(effectiveSignatureUrl);
+    }
+
     setSaving(true);
     setStatusMessage(null);
 
     try {
       const res = await fetch('/api/profile', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({
           userId: user.id,
           updates: {
@@ -198,18 +230,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             room_number: roomNumber.trim() || null,
             emergency_contact: emergencyContact.trim() || null,
             avatar_url: avatarUrl || null,
-            signature_url: signatureUrl || null,
+            signature_url: effectiveSignatureUrl || null,
           },
         }),
       });
 
       const data = await res.json();
       if (data.success) {
+        await refreshProfile();
         setStatusMessage({ type: 'success', text: 'Profile & signature updated successfully!' });
         if (onProfileUpdated) onProfileUpdated();
         setTimeout(() => {
           onClose();
-        }, 1200);
+        }, 1000);
       } else {
         setStatusMessage({ type: 'error', text: data.error || 'Failed to update profile' });
       }
@@ -253,7 +286,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
         <div className="flex border-b border-slate-200 bg-slate-50 px-6">
           <button
             type="button"
-            onClick={() => setActiveTab('details')}
+            onClick={() => {
+              setActiveTab('details');
+              setHasCanvasSignature(false);
+            }}
             className={`py-3 px-4 text-xs font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'details'
                 ? 'border-blue-900 text-blue-950 bg-white shadow-xs'
@@ -265,7 +301,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('signature')}
+            onClick={() => {
+              setActiveTab('signature');
+              setHasCanvasSignature(false);
+            }}
             className={`py-3 px-4 text-xs font-bold border-b-2 transition-all flex items-center gap-2 cursor-pointer ${
               activeTab === 'signature'
                 ? 'border-blue-900 text-blue-950 bg-white shadow-xs'

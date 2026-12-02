@@ -27,7 +27,7 @@ import {
 function ResetPasswordForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, updateUserPassword } = useAuth();
+  const { user, updateUserPassword, isLiveSupabase } = useAuth();
 
   const queryEmail = searchParams.get('email') || '';
 
@@ -108,7 +108,16 @@ function ResetPasswordForm() {
         return;
       }
 
-      // Flow 2: Direct institutional reset via server API
+      // Flow 2: Require verified recovery session in live Supabase mode
+      if (isLiveSupabase) {
+        setErrorMessage(
+          'Your password reset session is missing or expired. Please request a new recovery link from the Forgot Password page or contact a System Administrator.'
+        );
+        setSubmitting(false);
+        return;
+      }
+
+      // Demo mode simulation
       const cleanEmail = email.trim().toLowerCase();
       if (!cleanEmail) {
         setErrorMessage('Please provide your registered institutional email.');
@@ -116,28 +125,19 @@ function ResetPasswordForm() {
         return;
       }
 
-      const res = await fetch('/api/auth/reset-password', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: cleanEmail,
-          newPassword: password,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMessage(data.error || 'Failed to update password.');
+      const result = await updateUserPassword(password);
+      if (result.error) {
+        setErrorMessage(result.error.message);
         setSubmitting(false);
         return;
       }
 
       setSuccessMessage(
-        data.message || 'Password successfully updated! Redirecting to login portal...'
+        `Demo password updated for ${cleanEmail}! Redirecting to login portal...`
       );
       setTimeout(() => {
         router.push('/login?reset=success');
-      }, 1800);
+      }, 1500);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'An unexpected error occurred';
       setErrorMessage(msg);

@@ -38,7 +38,7 @@ import {
 
 export default function ApplyLeavePage() {
   const router = useRouter();
-  const { user, profile } = useAuth();
+  const { user, profile, session } = useAuth();
 
   const [leaveTypes, setLeaveTypes] = useState<LeaveTypeRow[]>([]);
   const [applications, setApplications] = useState<DetailedLeaveApplication[]>([]);
@@ -106,18 +106,22 @@ export default function ApplyLeavePage() {
     return leaveTypes.find((t) => t.id === selectedTypeId) || null;
   }, [leaveTypes, selectedTypeId]);
 
-  // Smart leave duration & calendar holiday deduction
+  // Smart leave duration & calendar holiday deduction (timezone-safe UTC date math)
   const calendarCalculation = useMemo(() => {
     if (!fromDate || !toDate) return null;
-    const start = new Date(fromDate);
-    const end = new Date(toDate);
+    const startMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fromDate);
+    const endMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(toDate);
+    if (!startMatch || !endMatch) return null;
+
+    const start = new Date(Date.UTC(Number(startMatch[1]), Number(startMatch[2]) - 1, Number(startMatch[3])));
+    const end = new Date(Date.UTC(Number(endMatch[1]), Number(endMatch[2]) - 1, Number(endMatch[3])));
     if (isNaN(start.getTime()) || isNaN(end.getTime()) || end < start) return null;
 
     const holidayMap = new Map<string, AcademicHoliday>();
     academicHolidays.forEach((h) => holidayMap.set(h.date, h));
 
     const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const cur = new Date(start);
+    const cur = new Date(start.getTime());
     const details = [];
     let totalDays = 0;
     let weekendDays = 0;
@@ -132,7 +136,7 @@ export default function ApplyLeavePage() {
     while (cur <= end) {
       totalDays++;
       const dateStr = cur.toISOString().split('T')[0];
-      const dayOfWeek = cur.getDay();
+      const dayOfWeek = cur.getUTCDay();
       const isWeekend = dayOfWeek === 0; // Sunday
       const holiday = holidayMap.get(dateStr);
 
@@ -152,7 +156,7 @@ export default function ApplyLeavePage() {
         isDeductible,
       });
 
-      cur.setDate(cur.getDate() + 1);
+      cur.setUTCDate(cur.getUTCDate() + 1);
     }
 
     const netDeductibleDays = isCasualOrDuty
@@ -193,14 +197,14 @@ export default function ApplyLeavePage() {
     );
   }, [applications, selectedTypeId, currentLeaveType]);
 
-  // Real-time limit & quota calculations
-  const isZeroBalance = Boolean(activeCategoryBalance && activeCategoryBalance.remaining <= 0);
+  // Real-time limit & quota calculations (accounting for approved + pending leaves)
+  const isZeroBalance = Boolean(activeCategoryBalance && activeCategoryBalance.effectiveRemaining <= 0);
   const isQuotaExceeded = Boolean(
     activeCategoryBalance &&
-    (isZeroBalance || (calculatedDays > 0 && calculatedDays > activeCategoryBalance.remaining))
+    (isZeroBalance || (calculatedDays > 0 && calculatedDays > activeCategoryBalance.effectiveRemaining))
   );
   const projectedRemaining = activeCategoryBalance
-    ? activeCategoryBalance.remaining - calculatedDays
+    ? activeCategoryBalance.effectiveRemaining - calculatedDays
     : 0;
 
   // Form Validation & Submission
@@ -244,18 +248,18 @@ export default function ApplyLeavePage() {
       return;
     }
 
-    // 7. Strict Quota Limit Verification
+    // 7. Strict Quota Limit Verification (including pending requests)
     if (activeCategoryBalance) {
-      if (activeCategoryBalance.remaining <= 0) {
+      if (activeCategoryBalance.effectiveRemaining <= 0) {
         setErrorMessage(
-          `Annual Quota Exhausted: Your available balance for ${activeCategoryBalance.type} is 0 days (${activeCategoryBalance.used} of ${activeCategoryBalance.total} days already approved). Applications cannot be submitted for exhausted categories.`
+          `Annual Quota Exhausted: Your available balance for ${activeCategoryBalance.type} is 0 days (${activeCategoryBalance.used} approved + ${activeCategoryBalance.pending} pending out of ${activeCategoryBalance.total} days). Applications cannot be submitted for exhausted categories.`
         );
         return;
       }
 
-      if (calculatedDays > activeCategoryBalance.remaining) {
+      if (calculatedDays > activeCategoryBalance.effectiveRemaining) {
         setErrorMessage(
-          `Leave Quota Exceeded: You are applying for ${calculatedDays} day(s), but only have ${activeCategoryBalance.remaining} day(s) remaining for ${activeCategoryBalance.type}. Institutional policy strictly prohibits submitting applications exceeding the permitted quota.`
+          `Leave Quota Exceeded: You are applying for ${calculatedDays} working day(s), but only have ${activeCategoryBalance.effectiveRemaining} day(s) available for ${activeCategoryBalance.type} (${activeCategoryBalance.used} approved + ${activeCategoryBalance.pending} pending). Institutional policy strictly prohibits submitting applications exceeding the permitted quota.`
         );
         return;
       }
@@ -294,7 +298,10 @@ export default function ApplyLeavePage() {
         // Dispatch unified in-app notification & email alert to HOD
         fetch('/api/notifications/dispatch', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+          },
           body: JSON.stringify({
             event: 'NEW_LEAVE_APPLICATION',
             applicationId: data.id,
@@ -323,8 +330,9 @@ export default function ApplyLeavePage() {
   const facultyDesignation = profile?.designation || 'Assistant Professor';
   const facultyEmpId = profile?.employee_id || `FAC-${user?.id?.substring(0, 6) || '2026'}`;
 
-  // Today's date string for input min attribute
-  const todayStr = new Date().toISOString().split('T')[0];
+  // Today's local date string for input min attribute
+  const nowDate = new Date();
+  const todayStr = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
 
   return (
     <ProtectedRoute allowedRoles={['faculty']}>
@@ -657,12 +665,12 @@ export default function ApplyLeavePage() {
                               </span>
                             </div>
                             <p className="text-rose-900 leading-relaxed">
-                              You are applying for <strong>{calculatedDays} calendar day(s)</strong>, but your remaining balance for <strong>{activeCategoryBalance.type}</strong> is only <strong>{activeCategoryBalance.remaining} day(s)</strong> (out of {activeCategoryBalance.total} annual entitlement).
+                              You are applying for <strong>{calculatedDays} working day(s)</strong>, but your available balance for <strong>{activeCategoryBalance.type}</strong> is only <strong>{activeCategoryBalance.effectiveRemaining} day(s)</strong> ({activeCategoryBalance.used} approved + {activeCategoryBalance.pending} pending out of {activeCategoryBalance.total} annual entitlement).
                             </p>
                             <p className="text-[11px] font-semibold text-rose-800">
                               {isZeroBalance
-                                ? 'Your annual quota for this category is exhausted (0 days remaining). Please choose a different leave category.'
-                                : `Institutional regulations prohibit submitting leave applications that exceed your available quota. Please reduce your leave duration to at most ${activeCategoryBalance.remaining} day(s).`}
+                                ? 'Your annual quota for this category is exhausted or fully committed to pending requests (0 days remaining). Please choose a different leave category.'
+                                : `Institutional regulations prohibit submitting leave applications that exceed your available quota. Please reduce your leave duration to at most ${activeCategoryBalance.effectiveRemaining} day(s).`}
                             </p>
                           </div>
                         </div>
@@ -875,9 +883,15 @@ export default function ApplyLeavePage() {
                     disabled={isSubmitting}
                     onChange={(e) => {
                       const file = e.target.files?.[0];
-                      if (file) {
-                        setSelectedFileName(file.name);
+                      if (!file) return;
+                      if (file.size > 5 * 1024 * 1024) {
+                        setErrorMessage('Supporting document must not exceed 5MB.');
+                        e.target.value = '';
+                        setSelectedFileName(null);
+                        return;
                       }
+                      setErrorMessage(null);
+                      setSelectedFileName(file.name);
                     }}
                     className="text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-slate-300 file:text-xs file:bg-white file:text-slate-800 hover:file:bg-slate-100 cursor-pointer pt-1"
                   />
@@ -922,7 +936,7 @@ export default function ApplyLeavePage() {
                       <span>
                         {isZeroBalance
                           ? 'Quota Exhausted (0 Days Left) — Cannot Submit'
-                          : `Quota Limit Exceeded — Cannot Submit (${calculatedDays}d > ${activeCategoryBalance?.remaining}d)`}
+                          : `Quota Limit Exceeded — Cannot Submit (${calculatedDays}d > ${activeCategoryBalance?.effectiveRemaining}d)`}
                       </span>
                     </>
                   ) : (

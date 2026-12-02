@@ -1,4 +1,13 @@
 import { LeaveReportFilter, LeaveReportRecord } from '@/types';
+import { isServiceRoleConfigured } from '@/lib/supabase/server-admin';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function sanitizeCsvCell(value: string): string {
+  const cleaned = value.replace(/"/g, '""').replace(/\r?\n/g, ' ');
+  const safe = /^[=+\-@\t\r]/.test(cleaned) ? `'${cleaned}` : cleaned;
+  return `"${safe}"`;
+}
 
 // Mock seed applications for comprehensive demonstration in local mode
 const DEMO_LEAVE_RECORDS: LeaveReportRecord[] = [
@@ -123,6 +132,10 @@ export interface LeaveReportStats {
   departmentBreakdown: Record<string, number>;
 }
 
+interface InternalReportRecord extends LeaveReportRecord {
+  departmentId?: string | null;
+}
+
 /**
  * Fetch and filter leave report applications
  */
@@ -130,91 +143,111 @@ export async function getLeaveReportData(filters: LeaveReportFilter): Promise<{
   records: LeaveReportRecord[];
   stats: LeaveReportStats;
 }> {
-  let records: LeaveReportRecord[] = [];
+  let records: InternalReportRecord[] = [];
+  let loadedFromSupabase = false;
 
-  // 1. Try fetching from Supabase
-  try {
-    const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
-    const client = getSupabaseAdminClient();
+  // 1. Fetch from Supabase when service role is configured
+  if (isServiceRoleConfigured()) {
+    try {
+      const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
+      const client = getSupabaseAdminClient();
 
-    let query = client
-      .from('leave_applications')
-      .select(`
-        id,
-        from_date,
-        to_date,
-        days,
-        reason,
-        contact_during_leave,
-        status,
-        submitted_at,
-        profiles:faculty_id (
-          name,
-          employee_id,
-          designation,
-          department_id,
-          departments (
-            department_name
+      let query = client
+        .from('leave_applications')
+        .select(`
+          id,
+          from_date,
+          to_date,
+          days,
+          reason,
+          contact_during_leave,
+          status,
+          submitted_at,
+          profiles:faculty_id (
+            name,
+            employee_id,
+            designation,
+            department_id,
+            departments (
+              department_name
+            )
+          ),
+          leave_types (
+            name
+          ),
+          approvals (
+            action,
+            action_time,
+            profiles:approver_id (
+              name,
+              role
+            )
           )
-        ),
-        leave_types (
-          name
-        )
-      `)
-      .order('submitted_at', { ascending: false });
+        `)
+        .order('submitted_at', { ascending: false });
 
-    if (filters.status && filters.status !== 'all') {
-      query = query.eq('status', filters.status);
+      if (filters.status && filters.status !== 'all') {
+        query = query.eq('status', filters.status);
+      }
+
+      const { data, error } = await query;
+
+      if (!error && Array.isArray(data)) {
+        loadedFromSupabase = true;
+        records = (data as unknown as Array<{
+          id: string;
+          from_date: string;
+          to_date: string;
+          days: number;
+          reason?: string | null;
+          contact_during_leave?: string | null;
+          status: LeaveReportRecord['status'];
+          submitted_at: string;
+          profiles?: {
+            name?: string;
+            employee_id?: string;
+            designation?: string;
+            department_id?: string | null;
+            departments?: { department_name?: string } | null;
+          } | null;
+          leave_types?: { name?: string } | null;
+          approvals?: Array<{
+            action: string;
+            action_time?: string;
+            profiles?: { name?: string; role?: string } | null;
+          }>;
+        }>).map((item) => {
+          const prof = item.profiles || {};
+          const dept = prof.departments?.department_name || 'Academic Department';
+          const approvedEntry = (item.approvals || []).find((a) => a.action === 'approved');
+          return {
+            id: item.id,
+            applicationId: item.id,
+            facultyName: prof.name || 'Faculty Member',
+            employeeId: prof.employee_id || 'BTU-FAC',
+            department: dept,
+            departmentId: prof.department_id || null,
+            designation: prof.designation || 'Academic Staff',
+            leaveType: item.leave_types?.name || 'Leave',
+            fromDate: item.from_date,
+            toDate: item.to_date,
+            totalDays: Number(item.days) || 1,
+            workingDays: Number(item.days) || 1,
+            status: item.status,
+            sanctionedBy: approvedEntry?.profiles?.name || undefined,
+            reason: item.reason || '',
+            appliedDate: item.submitted_at?.split('T')[0] || item.from_date,
+            contactDuringLeave: item.contact_during_leave || '',
+          };
+        });
+      }
+    } catch (err) {
+      console.warn('Error fetching leave report data from Supabase:', err);
     }
-
-    const { data, error } = await query;
-
-    if (!error && data && data.length > 0) {
-      records = (data as unknown as Array<{
-        id: string;
-        from_date: string;
-        to_date: string;
-        days: number;
-        reason?: string | null;
-        contact_during_leave?: string | null;
-        status: LeaveReportRecord['status'];
-        submitted_at: string;
-        profiles?: {
-          name?: string;
-          employee_id?: string;
-          designation?: string;
-          department_id?: string;
-          departments?: { department_name?: string } | null;
-        } | null;
-        leave_types?: { name?: string } | null;
-      }>).map((item) => {
-        const prof = item.profiles || {};
-        const dept = prof.departments?.department_name || 'Academic Department';
-        return {
-          id: item.id,
-          applicationId: item.id,
-          facultyName: prof.name || 'Faculty Member',
-          employeeId: prof.employee_id || 'BTU-FAC',
-          department: dept,
-          designation: prof.designation || 'Academic Staff',
-          leaveType: item.leave_types?.name || 'Leave',
-          fromDate: item.from_date,
-          toDate: item.to_date,
-          totalDays: Number(item.days) || 1,
-          workingDays: Number(item.days) || 1,
-          status: item.status,
-          reason: item.reason || '',
-          appliedDate: item.submitted_at?.split('T')[0] || item.from_date,
-          contactDuringLeave: item.contact_during_leave || '',
-        };
-      });
-    }
-  } catch {
-    // Continue to fallback
   }
 
-  // 2. If no DB records or local demo, use fallback seed records
-  if (records.length === 0) {
+  // 2. Only use fallback seed records when NOT connected to live Supabase
+  if (!loadedFromSupabase) {
     records = [...DEMO_LEAVE_RECORDS];
   }
 
@@ -232,9 +265,14 @@ export async function getLeaveReportData(filters: LeaveReportFilter): Promise<{
   }
 
   if (filters.departmentId && filters.departmentId !== 'all') {
-    records = records.filter((r) =>
-      r.department.toLowerCase().includes(filters.departmentId!.toLowerCase())
-    );
+    const deptFilter = filters.departmentId.trim();
+    if (UUID_REGEX.test(deptFilter)) {
+      records = records.filter((r) => r.departmentId === deptFilter);
+    } else {
+      records = records.filter((r) =>
+        r.department.toLowerCase().includes(deptFilter.toLowerCase())
+      );
+    }
   }
 
   if (filters.leaveTypeId && filters.leaveTypeId !== 'all') {
@@ -315,20 +353,20 @@ export function formatRecordsAsCsv(
 
   const rows = records.map((r, idx) => [
     idx + 1,
-    `"${r.applicationId}"`,
-    `"${r.facultyName.replace(/"/g, '""')}"`,
-    `"${r.employeeId}"`,
-    `"${r.department.replace(/"/g, '""')}"`,
-    `"${r.designation.replace(/"/g, '""')}"`,
-    `"${r.leaveType.replace(/"/g, '""')}"`,
+    sanitizeCsvCell(r.applicationId),
+    sanitizeCsvCell(r.facultyName),
+    sanitizeCsvCell(r.employeeId),
+    sanitizeCsvCell(r.department),
+    sanitizeCsvCell(r.designation),
+    sanitizeCsvCell(r.leaveType),
     r.fromDate,
     r.toDate,
     r.totalDays,
     r.workingDays,
     r.status.toUpperCase(),
     r.appliedDate,
-    `"${(r.reason || '').replace(/"/g, '""').replace(/\r?\n/g, ' ')}"`,
-    `"${r.contactDuringLeave || ''}"`,
+    sanitizeCsvCell(r.reason || ''),
+    sanitizeCsvCell(r.contactDuringLeave || ''),
   ]);
 
   const metaHeader = [

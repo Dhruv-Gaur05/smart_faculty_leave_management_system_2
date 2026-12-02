@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 
 export const NotificationBell: React.FC = () => {
-  const { user } = useAuth();
+  const { user, session, isLiveSupabase } = useAuth();
   const router = useRouter();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [isOpen, setIsOpen] = useState(false);
@@ -24,11 +24,16 @@ export const NotificationBell: React.FC = () => {
 
   useEffect(() => {
     if (!user?.id) return;
+    if (isLiveSupabase && !session?.access_token) return;
     let isMounted = true;
 
     const loadNotifications = async () => {
       try {
-        const res = await fetch(`/api/notifications?userId=${encodeURIComponent(user.id)}`);
+        const res = await fetch(`/api/notifications?userId=${encodeURIComponent(user.id)}`, {
+          headers: session?.access_token
+            ? { Authorization: `Bearer ${session.access_token}` }
+            : undefined,
+        });
         const data = await res.json();
         if (isMounted && data.success && Array.isArray(data.notifications)) {
           setNotifications(data.notifications);
@@ -46,7 +51,7 @@ export const NotificationBell: React.FC = () => {
       isMounted = false;
       clearInterval(interval);
     };
-  }, [user?.id]);
+  }, [user?.id, session?.access_token, isLiveSupabase]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -72,7 +77,10 @@ export const NotificationBell: React.FC = () => {
     try {
       await fetch('/api/notifications', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({ id }),
       });
     } catch (err) {
@@ -92,7 +100,10 @@ export const NotificationBell: React.FC = () => {
     try {
       await fetch('/api/notifications', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({ markAll: true, userId: user.id }),
       });
     } catch (err) {

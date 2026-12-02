@@ -1,5 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { promises as fs } from 'fs';
+import path from 'path';
 import { AcademicHoliday } from '@/types';
+import { isServiceRoleConfigured, verifyRequestCaller } from '@/lib/supabase/server-admin';
+
+let cachedPdfWorkerDataUri: string | null = null;
+
+async function getPdfWorkerDataUri(): Promise<string | null> {
+  if (cachedPdfWorkerDataUri) return cachedPdfWorkerDataUri;
+
+  try {
+    const workerCode = await fs.readFile(
+      path.join(process.cwd(), 'node_modules', 'pdfjs-dist', 'legacy', 'build', 'pdf.worker.min.mjs')
+    );
+    cachedPdfWorkerDataUri = `data:text/javascript;base64,${workerCode.toString('base64')}`;
+    return cachedPdfWorkerDataUri;
+  } catch {
+    return null;
+  }
+}
+
+function buildValidIsoDate(year: number, month: number, day: number): string | null {
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (
+    d.getUTCFullYear() !== year ||
+    d.getUTCMonth() !== month - 1 ||
+    d.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
 
 // Standard months mapping
 const MONTHS: Record<string, string> = {
@@ -72,6 +106,19 @@ const KNOWN_HOLIDAY_KEYWORDS = [
 
 export async function POST(req: NextRequest) {
   try {
+    if (isServiceRoleConfigured()) {
+      const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
+      if (!caller || authError) {
+        return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
+      }
+      if (caller.profile.role !== 'admin' && caller.profile.role !== 'hod') {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden: Only administrators or HODs can parse academic circulars.' },
+          { status: 403 }
+        );
+      }
+    }
+
     const formData = await req.formData();
     const file = formData.get('file') as File | null;
 
@@ -85,14 +132,21 @@ export async function POST(req: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    // Import pdf-parse
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const pdfParse = require('pdf-parse');
-
     let parsedText = '';
     try {
-      const data = await pdfParse(buffer);
-      parsedText = data.text || '';
+      const { PDFParse } = await import('pdf-parse');
+      const workerUri = await getPdfWorkerDataUri();
+      if (workerUri) {
+        PDFParse.setWorker(workerUri);
+      }
+
+      const parser = new PDFParse({ data: buffer });
+      try {
+        const result = await parser.getText();
+        parsedText = result.text || '';
+      } finally {
+        await parser.destroy();
+      }
     } catch (parseErr: unknown) {
       const msg = parseErr instanceof Error ? parseErr.message : 'Invalid or encrypted PDF file';
       return NextResponse.json(
@@ -120,7 +174,8 @@ export async function POST(req: NextRequest) {
     const extractedHolidays: Array<Omit<AcademicHoliday, 'id' | 'createdAt'>> = [];
     const seenDates = new Set<string>();
 
-    const defaultYear = new Date().getFullYear();
+    const headerYearMatch = parsedText.slice(0, 600).match(/\b(20\d{2})\b/);
+    const defaultYear = headerYearMatch ? parseInt(headerYearMatch[1], 10) : new Date().getFullYear();
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
@@ -129,8 +184,8 @@ export async function POST(req: NextRequest) {
       const numericDateRegex = /\b(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\b|\b(\d{4})[\/\-\.](\d{1,2})[\/\-\.](\d{1,2})\b/;
       const numMatch = line.match(numericDateRegex);
 
-      // Pattern 2: DD (st/nd/rd/th) Month (YYYY) or Month DD, (YYYY)
-      const textDateRegex = /\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})(?:\s+(\d{4}))?\b|\b([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b/i;
+      // Pattern 2: DD (st/nd/rd/th) Month (YYYY), DD-Mon-YYYY, or Month DD, (YYYY)
+      const textDateRegex = /\b(\d{1,2})(?:st|nd|rd|th)?[\s\-\/]+([A-Za-z]{3,9})(?:[\s,\-\/]+(\d{4}))?\b|\b([A-Za-z]{3,9})[\s\-\/]+(\d{1,2})(?:st|nd|rd|th)?(?:[\s,\-\/]+(\d{4}))?\b/i;
       const textMatch = line.match(textDateRegex);
 
       let parsedDate: string | null = null;
@@ -140,23 +195,27 @@ export async function POST(req: NextRequest) {
         matchedSubstring = numMatch[0];
         if (numMatch[1] && numMatch[2] && numMatch[3]) {
           // DD-MM-YYYY or MM-DD-YYYY
-          const day = parseInt(numMatch[1], 10);
-          const month = parseInt(numMatch[2], 10);
+          const first = parseInt(numMatch[1], 10);
+          const second = parseInt(numMatch[2], 10);
           let year = parseInt(numMatch[3], 10);
           if (year < 100) year += 2000;
-          if (day > 12 && month <= 12) {
+          if (first > 12 && second <= 12) {
             // Unambiguous DD-MM-YYYY
-            parsedDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-          } else if (month > 12 && day <= 12) {
+            parsedDate = buildValidIsoDate(year, second, first);
+          } else if (second > 12 && first <= 12) {
             // Swapped MM-DD-YYYY
-            parsedDate = `${year}-${String(day).padStart(2, '0')}-${String(month).padStart(2, '0')}`;
+            parsedDate = buildValidIsoDate(year, first, second);
           } else {
             // Standard Indian academic standard is DD-MM-YYYY
-            parsedDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            parsedDate = buildValidIsoDate(year, second, first);
           }
         } else if (numMatch[4] && numMatch[5] && numMatch[6]) {
           // YYYY-MM-DD
-          parsedDate = `${numMatch[4]}-${String(numMatch[5]).padStart(2, '0')}-${String(numMatch[6]).padStart(2, '0')}`;
+          parsedDate = buildValidIsoDate(
+            parseInt(numMatch[4], 10),
+            parseInt(numMatch[5], 10),
+            parseInt(numMatch[6], 10)
+          );
         }
       } else if (textMatch) {
         matchedSubstring = textMatch[0];
@@ -175,8 +234,8 @@ export async function POST(req: NextRequest) {
         }
 
         const monthNum = MONTHS[monthStr] || MONTHS[monthStr.substring(0, 3)];
-        if (monthNum && day >= 1 && day <= 31) {
-          parsedDate = `${year}-${monthNum}-${String(day).padStart(2, '0')}`;
+        if (monthNum) {
+          parsedDate = buildValidIsoDate(year, parseInt(monthNum, 10), day);
         }
       }
 

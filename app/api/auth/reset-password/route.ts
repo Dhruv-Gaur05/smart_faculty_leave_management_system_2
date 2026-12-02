@@ -14,11 +14,26 @@ interface ResetPasswordBody {
 /**
  * POST /api/auth/reset-password
  * Handles:
- *  1. Admin-initiated password reset: Admin can reset any staff member's password using targetUserId.
- *  2. Institutional self-service reset: Direct password update for university staff email.
+ *  1. Admin-initiated password reset: Verified Admin can reset any staff member's password using targetUserId.
+ *  2. Authenticated self-service password update: Authenticated user updating their own password.
+ *
+ * Security: Never allows unauthenticated password resets by email in live mode.
+ * Unauthenticated password recovery must go through Supabase's signed recovery email link.
  */
 export async function POST(request: Request) {
   try {
+    const { caller, error: authError, status: authStatus } = await verifyRequestCaller(request);
+    if (!caller || authError) {
+      return NextResponse.json(
+        {
+          error:
+            authError ||
+            'Unauthorized: Password reset requires an authenticated Admin session or a verified email recovery session.',
+        },
+        { status: authStatus }
+      );
+    }
+
     let body: ResetPasswordBody;
     try {
       body = (await request.json()) as ResetPasswordBody;
@@ -46,11 +61,6 @@ export async function POST(request: Request) {
 
     // Mode 1: Admin-initiated password reset for a target user
     if (targetUserId) {
-      const { caller, error: authError, status: authStatus } = await verifyRequestCaller(request);
-      if (!caller || authError) {
-        return NextResponse.json({ error: authError || 'Unauthorized' }, { status: authStatus });
-      }
-
       if (caller.profile.role !== 'admin') {
         return NextResponse.json(
           { error: 'Forbidden: Only System Administrators can perform direct staff password resets.' },
@@ -81,33 +91,18 @@ export async function POST(request: Request) {
       });
     }
 
-    // Mode 2: Self-service password reset for institutional email
+    // Mode 2: Authenticated user updating their own password
     if (email) {
       const cleanEmail = email.trim().toLowerCase();
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      if (cleanEmail !== caller.email.toLowerCase()) {
         return NextResponse.json(
-          { error: 'Please enter a valid institutional email address.' },
-          { status: 400 }
+          { error: 'Forbidden: You can only update the password for your own authenticated account.' },
+          { status: 403 }
         );
       }
 
-      // Verify the profile exists in public.profiles
-      const { data: profile, error: profileErr } = await supabaseAdmin
-        .from('profiles')
-        .select('id, name, email')
-        .eq('email', cleanEmail)
-        .maybeSingle();
-
-      if (profileErr || !profile) {
-        return NextResponse.json(
-          { error: 'No academic staff record found matching this email address.' },
-          { status: 404 }
-        );
-      }
-
-      // Update password directly in Supabase Auth
       const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
-        profile.id,
+        caller.userId,
         {
           password: newPassword,
         }
@@ -121,13 +116,13 @@ export async function POST(request: Request) {
       }
 
       return NextResponse.json({
-        message: `Password has been successfully updated for ${profile.name} (${profile.email}). You can now log in with your new credentials.`,
+        message: `Password has been successfully updated for ${caller.profile.name} (${caller.email}).`,
         success: true,
       });
     }
 
     return NextResponse.json(
-      { error: 'Please provide either an email address or targetUserId with a new password.' },
+      { error: 'Please provide targetUserId (for Admin reset) or your authenticated email with a new password.' },
       { status: 400 }
     );
   } catch (err) {

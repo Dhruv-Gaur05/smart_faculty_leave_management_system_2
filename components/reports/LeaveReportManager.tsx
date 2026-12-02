@@ -7,6 +7,8 @@ import { Badge } from '@/components/ui/Badge';
 import { LeaveReportRecord, LeaveReportStats } from '@/types';
 import { LeaveSanctionOrderModal } from '@/components/leave/LeaveSanctionOrderModal';
 import { PrintablePassSlipModal } from '@/components/leave/PrintablePassSlipModal';
+import { useAuth } from '@/lib/auth/AuthContext';
+import { supabase } from '@/lib/supabase/client';
 import {
   FileSpreadsheet,
   Printer,
@@ -23,22 +25,28 @@ import {
 
 interface LeaveReportManagerProps {
   initialDepartment?: string;
+  hodDepartmentId?: string | null;
   isHodScope?: boolean;
 }
 
 export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
   initialDepartment,
+  hodDepartmentId,
   isHodScope = false,
 }) => {
+  const { session, isLiveSupabase } = useAuth();
+  const accessToken = session?.access_token;
   const [records, setRecords] = useState<LeaveReportRecord[]>([]);
   const [stats, setStats] = useState<LeaveReportStats | null>(null);
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [departmentOptions, setDepartmentOptions] = useState<Array<{ id: string; name: string }>>([]);
 
   // Filters
   const [year, setYear] = useState('2026');
   const [month, setMonth] = useState('all');
-  const [department, setDepartment] = useState(initialDepartment || 'all');
+  const [department, setDepartment] = useState(hodDepartmentId || initialDepartment || 'all');
   const [leaveType, setLeaveType] = useState('all');
   const [status, setStatus] = useState('all');
 
@@ -47,17 +55,51 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
   const [isSanctionModalOpen, setIsSanctionModalOpen] = useState(false);
   const [isGatePassModalOpen, setIsGatePassModalOpen] = useState(false);
 
+  const effectiveDepartment = isHodScope
+    ? hodDepartmentId ||
+      (initialDepartment &&
+      initialDepartment !== 'Assigned Department' &&
+      initialDepartment !== 'No Department Assigned'
+        ? initialDepartment
+        : 'all')
+    : department;
+
+  // Load dynamic department list for Admin filter dropdown
+  useEffect(() => {
+    if (isHodScope || !isLiveSupabase) return;
+    let active = true;
+    supabase
+      .from('departments')
+      .select('id, department_name')
+      .order('department_name', { ascending: true })
+      .then(({ data }) => {
+        if (active && Array.isArray(data)) {
+          setDepartmentOptions(
+            data.map((d) => ({ id: d.id as string, name: d.department_name as string }))
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [isHodScope, isLiveSupabase]);
+
   const fetchReports = useCallback(async () => {
+    if (isLiveSupabase && !accessToken) return;
     setLoading(true);
     try {
       const params = new URLSearchParams();
       if (year) params.append('year', year);
       if (month) params.append('month', month);
-      if (department) params.append('departmentId', department);
+      if (effectiveDepartment) params.append('departmentId', effectiveDepartment);
       if (leaveType) params.append('leaveTypeId', leaveType);
       if (status) params.append('status', status);
 
-      const res = await fetch(`/api/reports/leave?${params.toString()}`);
+      const res = await fetch(`/api/reports/leave?${params.toString()}`, {
+        headers: accessToken
+          ? { Authorization: `Bearer ${accessToken}` }
+          : undefined,
+      });
       const data = await res.json();
       if (data.success) {
         setRecords(data.records || []);
@@ -68,9 +110,10 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [year, month, department, leaveType, status]);
+  }, [year, month, effectiveDepartment, leaveType, status, accessToken, isLiveSupabase]);
 
   useEffect(() => {
+    if (isLiveSupabase && !accessToken) return;
     let isMounted = true;
     const load = async () => {
       setLoading(true);
@@ -78,11 +121,15 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
         const params = new URLSearchParams();
         if (year) params.append('year', year);
         if (month) params.append('month', month);
-        if (department) params.append('departmentId', department);
+        if (effectiveDepartment) params.append('departmentId', effectiveDepartment);
         if (leaveType) params.append('leaveTypeId', leaveType);
         if (status) params.append('status', status);
 
-        const res = await fetch(`/api/reports/leave?${params.toString()}`);
+        const res = await fetch(`/api/reports/leave?${params.toString()}`, {
+          headers: accessToken
+            ? { Authorization: `Bearer ${accessToken}` }
+            : undefined,
+        });
         const data = await res.json();
         if (isMounted && data.success) {
           setRecords(data.records || []);
@@ -99,19 +146,47 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [year, month, department, leaveType, status]);
+  }, [year, month, effectiveDepartment, leaveType, status, accessToken, isLiveSupabase]);
 
-  // Handle direct CSV download
-  const handleExportCsv = () => {
-    const params = new URLSearchParams();
-    if (year) params.append('year', year);
-    if (month) params.append('month', month);
-    if (department) params.append('departmentId', department);
-    if (leaveType) params.append('leaveTypeId', leaveType);
-    if (status) params.append('status', status);
-    params.append('format', 'csv');
+  // Handle authenticated CSV download via Blob
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      const params = new URLSearchParams();
+      if (year) params.append('year', year);
+      if (month) params.append('month', month);
+      if (effectiveDepartment) params.append('departmentId', effectiveDepartment);
+      if (leaveType) params.append('leaveTypeId', leaveType);
+      if (status) params.append('status', status);
+      params.append('format', 'csv');
 
-    window.open(`/api/reports/leave?${params.toString()}`, '_blank');
+      const res = await fetch(`/api/reports/leave?${params.toString()}`, {
+        headers: accessToken
+          ? { Authorization: `Bearer ${accessToken}` }
+          : undefined,
+      });
+
+      if (!res.ok) {
+        console.error('Failed to export CSV report:', res.status);
+        return;
+      }
+
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const yearLabel = year && year !== 'all' ? year : 'AllYears';
+      const monthLabel = month && month !== 'all' ? `M${month}` : 'Annual';
+      link.href = url;
+      link.download = `BTU_Leave_Report_${yearLabel}_${monthLabel}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('CSV export error:', err);
+    } finally {
+      setExporting(false);
+    }
   };
 
   const handlePrint = () => {
@@ -156,10 +231,11 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
             variant="primary"
             size="sm"
             onClick={handleExportCsv}
+            disabled={exporting}
             className="bg-emerald-700 hover:bg-emerald-600 text-white font-bold border-emerald-600 shadow-xs"
           >
             <Download className="w-3.5 h-3.5 mr-1.5" />
-            Export to Excel / CSV
+            {exporting ? 'Exporting...' : 'Export to Excel / CSV'}
           </Button>
 
           <Button
@@ -316,16 +392,32 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
               </label>
               <select
                 disabled={isHodScope}
-                value={department}
+                value={effectiveDepartment}
                 onChange={(e) => setDepartment(e.target.value)}
                 className="w-full text-xs px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-900 disabled:bg-slate-100 disabled:cursor-not-allowed"
               >
-                <option value="all">All Departments</option>
-                <option value="Computer Science">Computer Science &amp; Eng.</option>
-                <option value="Electronics">Electronics &amp; Comm. Eng.</option>
-                <option value="Mechanical">Mechanical Engineering</option>
-                <option value="Civil">Civil Engineering</option>
-                <option value="Electrical">Electrical Engineering</option>
+                {isHodScope ? (
+                  <option value={effectiveDepartment}>{initialDepartment || 'Assigned Department'}</option>
+                ) : (
+                  <>
+                    <option value="all">All Departments</option>
+                    {departmentOptions.length > 0 ? (
+                      departmentOptions.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="Computer Science">Computer Science &amp; Eng.</option>
+                        <option value="Electronics">Electronics &amp; Comm. Eng.</option>
+                        <option value="Mechanical">Mechanical Engineering</option>
+                        <option value="Civil">Civil Engineering</option>
+                        <option value="Electrical">Electrical Engineering</option>
+                      </>
+                    )}
+                  </>
+                )}
               </select>
             </div>
 

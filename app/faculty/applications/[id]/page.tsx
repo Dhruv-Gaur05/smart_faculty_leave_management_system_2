@@ -111,7 +111,8 @@ export default function FacultyApplicationDetailsPage() {
       const res = await respondToClarification(
         applicationId,
         clarificationMessage.trim(),
-        session?.access_token
+        session?.access_token,
+        user?.id
       );
 
       if (!res.success) {
@@ -155,7 +156,9 @@ export default function FacultyApplicationDetailsPage() {
   const latestHodApproval = [...(application?.approvals || [])]
     .reverse()
     .find((a) => !a.remarks?.startsWith('[Applicant Clarification'));
-  const latestHodRemark = latestHodApproval?.remarks || 'Please provide additional clarification on your leave request.';
+  const latestHodRemark = latestHodApproval?.remarks || undefined;
+  const latestClarificationPrompt =
+    latestHodRemark || 'Please provide additional clarification on your leave request.';
 
   return (
     <ProtectedRoute allowedRoles={['faculty']}>
@@ -204,16 +207,6 @@ export default function FacultyApplicationDetailsPage() {
                     <Printer className="w-3.5 h-3.5 mr-1" /> Campus Gate Pass
                   </Button>
                 </>
-              )}
-              {application?.status !== 'approved' && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setIsSanctionSlipOpen(true)}
-                  className="bg-white/10 hover:bg-white/20 text-white border-white/30 text-xs font-semibold rounded-lg"
-                >
-                  <Printer className="w-3.5 h-3.5 mr-1" /> Print Slip
-                </Button>
               )}
             </div>
           </div>
@@ -346,13 +339,13 @@ export default function FacultyApplicationDetailsPage() {
                     </div>
                   </div>
 
-                  {latestHodRemark && (
+                  {latestClarificationPrompt && (
                     <div className="bg-amber-100/60 p-4 rounded-xl border border-amber-200 text-slate-900 text-xs shadow-2xs space-y-1">
                       <span className="font-bold text-amber-950 uppercase text-[10px] tracking-wider block">
                         HOD Official Question / Remark:
                       </span>
                       <p className="italic text-slate-900 font-medium leading-relaxed">
-                        &quot;{latestHodRemark}&quot;
+                        &quot;{latestClarificationPrompt}&quot;
                       </p>
                     </div>
                   )}

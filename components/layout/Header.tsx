@@ -166,9 +166,11 @@ export const Header: React.FC = () => {
         <div className="lg:hidden flex items-center space-x-1">
           {user && <NotificationBell />}
           <button
+            type="button"
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="p-2 text-slate-200 hover:text-white focus:outline-none"
             aria-label="Toggle Navigation Menu"
+            aria-expanded={mobileMenuOpen}
           >
             {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
           </button>

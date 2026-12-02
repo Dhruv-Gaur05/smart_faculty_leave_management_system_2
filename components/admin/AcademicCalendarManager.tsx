@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { AcademicHoliday } from '@/types';
+import { useAuth } from '@/lib/auth/AuthContext';
 import {
   Calendar,
   UploadCloud,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react';
 
 export const AcademicCalendarManager: React.FC = () => {
+  const { session } = useAuth();
   const [holidays, setHolidays] = useState<AcademicHoliday[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -97,6 +99,9 @@ export const AcademicCalendarManager: React.FC = () => {
 
       const res = await fetch('/api/admin/calendar/parse-pdf', {
         method: 'POST',
+        headers: session?.access_token
+          ? { Authorization: `Bearer ${session.access_token}` }
+          : undefined,
         body: formData,
       });
 
@@ -138,7 +143,10 @@ export const AcademicCalendarManager: React.FC = () => {
     try {
       const res = await fetch('/api/calendar', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({ holidays: candidatesToSave }),
       });
       const data = await res.json();
@@ -173,7 +181,10 @@ export const AcademicCalendarManager: React.FC = () => {
     try {
       const res = await fetch('/api/calendar', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({
           title: newTitle.trim(),
           date: newDate,
@@ -209,6 +220,9 @@ export const AcademicCalendarManager: React.FC = () => {
     try {
       const res = await fetch(`/api/calendar?id=${encodeURIComponent(id)}`, {
         method: 'DELETE',
+        headers: session?.access_token
+          ? { Authorization: `Bearer ${session.access_token}` }
+          : undefined,
       });
       const data = await res.json();
       if (data.success) {

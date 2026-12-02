@@ -350,7 +350,10 @@ export default function FacultyApplicationsPage() {
               <div className="flex items-center justify-between pt-1 text-xs bg-blue-50/60 p-2 rounded-lg border border-blue-200">
                 <span className="text-blue-950 text-[11px] font-medium flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-blue-900" />
-                  Filtering applications by category: <strong className="font-bold">{categoryFilter}</strong>
+                  Filtering applications by category:{' '}
+                  <strong className="font-bold">
+                    {leaveBalances.find((b) => b.id === categoryFilter || b.type === categoryFilter)?.type || categoryFilter}
+                  </strong>
                 </span>
                 <button
                   type="button"
@@ -413,23 +416,24 @@ export default function FacultyApplicationsPage() {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-800 uppercase font-serif">
-                    {searchQuery || statusFilter !== 'all'
+                    {searchQuery || statusFilter !== 'all' || categoryFilter !== 'all'
                       ? 'No Matching Applications Found'
                       : 'No Leave Applications Found'}
                   </h3>
                   <p className="text-xs text-slate-500 max-w-md mx-auto mt-1 leading-relaxed">
-                    {searchQuery || statusFilter !== 'all'
+                    {searchQuery || statusFilter !== 'all' || categoryFilter !== 'all'
                       ? 'No application records match your current search query or filter selection. Try clearing the filters.'
                       : 'You have not submitted any leave applications for this academic year.'}
                   </p>
                 </div>
-                {searchQuery || statusFilter !== 'all' ? (
+                {searchQuery || statusFilter !== 'all' || categoryFilter !== 'all' ? (
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => {
                       setSearchQuery('');
                       setStatusFilter('all');
+                      setCategoryFilter('all');
                     }}
                   >
                     Clear Filter Criteria

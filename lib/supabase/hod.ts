@@ -13,6 +13,7 @@ export interface HodLeaveApplication {
   endDate: string;
   totalDays: number;
   reason: string;
+  contactDuringLeave?: string;
   status: 'Pending HOD' | 'Approved' | 'Rejected' | 'Clarification Requested';
   appliedOn: string;
   hodComment?: string;
@@ -92,7 +93,7 @@ export async function getHodDepartmentFaculty(
 /**
  * Fetch all pending and recent leave applications under the HOD's department
  */
-export async function getHodDepartmentApplications(): Promise<HodLeaveApplication[]> {
+export async function getHodDepartmentApplications(departmentId?: string | null): Promise<HodLeaveApplication[]> {
   const isLive = isSupabaseConfigured();
   if (!isLive) return [];
 
@@ -106,6 +107,7 @@ export async function getHodDepartmentApplications(): Promise<HodLeaveApplicatio
         to_date,
         days,
         reason,
+        contact_during_leave,
         status,
         submitted_at,
         leave_types ( name ),
@@ -127,7 +129,14 @@ export async function getHodDepartmentApplications(): Promise<HodLeaveApplicatio
 
     if (!data) return [];
 
-    return data.map((item) => {
+    const scopedRows = departmentId
+      ? data.filter((item) => {
+        const prof = item.profiles as unknown as { department_id?: string | null } | null;
+        return prof?.department_id === departmentId;
+      })
+      : data;
+
+    return scopedRows.map((item) => {
       let uiStatus: 'Pending HOD' | 'Approved' | 'Rejected' | 'Clarification Requested' = 'Pending HOD';
       if (item.status === 'approved') uiStatus = 'Approved';
       else if (item.status === 'rejected') uiStatus = 'Rejected';
@@ -156,6 +165,7 @@ export async function getHodDepartmentApplications(): Promise<HodLeaveApplicatio
         endDate: item.to_date,
         totalDays: Number(item.days),
         reason: item.reason,
+        contactDuringLeave: item.contact_during_leave || undefined,
         status: uiStatus,
         appliedOn: item.submitted_at?.split('T')[0] || new Date().toISOString().split('T')[0],
         hodComment: latestApproval?.remarks || undefined,
@@ -175,7 +185,8 @@ export async function recordHodDecision(
   leaveId: string,
   approverId: string,
   action: 'approved' | 'rejected' | 'clarification',
-  remarks?: string
+  remarks?: string,
+  accessToken?: string
 ): Promise<{ success: boolean; error: string | null }> {
   const isLive = isSupabaseConfigured();
   if (!isLive) {
@@ -228,7 +239,10 @@ export async function recordHodDecision(
 
         fetch('/api/notifications/dispatch', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          },
           body: JSON.stringify({
             event: eventType,
             applicationId: leaveId,
@@ -279,13 +293,23 @@ export async function getDepartmentStats(departmentId?: string | null): Promise<
       facultyCount = count ?? 0;
     }
 
-    // Applications stats (RLS scopes to HOD's department)
-    const { data: apps } = await supabase.from('leave_applications').select('id, status, from_date, to_date');
+    // Applications stats (scoped to HOD's department)
+    const { data: rawApps } = await supabase
+      .from('leave_applications')
+      .select('id, status, from_date, to_date, profiles:faculty_id(department_id)');
 
-    const todayStr = new Date().toISOString().split('T')[0];
-    const pending = (apps || []).filter((a) => a.status === 'pending' || a.status === 'clarification').length;
-    const approved = (apps || []).filter((a) => a.status === 'approved').length;
-    const activeToday = (apps || []).filter(
+    const apps = departmentId
+      ? (rawApps || []).filter((a) => {
+        const prof = a.profiles as unknown as { department_id?: string | null } | null;
+        return prof?.department_id === departmentId;
+      })
+      : rawApps || [];
+
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const pending = apps.filter((a) => a.status === 'pending' || a.status === 'clarification').length;
+    const approved = apps.filter((a) => a.status === 'approved').length;
+    const activeToday = apps.filter(
       (a) => a.status === 'approved' && a.from_date <= todayStr && a.to_date >= todayStr
     ).length;
 

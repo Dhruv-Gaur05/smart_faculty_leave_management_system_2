@@ -67,13 +67,44 @@ export async function POST(request: Request) {
       // Verify target staff member exists
       const { data: hodProfile, error: profileErr } = await supabaseAdmin
         .from('profiles')
-        .select('id, name, email, role, department_id')
+        .select('id, name, email, role, designation, department_id')
         .eq('id', hodId)
         .single();
 
       if (profileErr || !hodProfile) {
         return NextResponse.json({ error: 'Selected staff profile not found.' }, { status: 404 });
       }
+
+      // 0. If another user was previously HOD of this department, demote them back to faculty
+      if (dept.hod_id && dept.hod_id !== hodId) {
+        const { data: prevHod } = await supabaseAdmin
+          .from('profiles')
+          .select('id, role')
+          .eq('id', dept.hod_id)
+          .maybeSingle();
+
+        if (prevHod && prevHod.role === 'hod') {
+          await supabaseAdmin
+            .from('profiles')
+            .update({ role: 'faculty', designation: 'Professor' })
+            .eq('id', prevHod.id);
+
+          try {
+            await supabaseAdmin.auth.admin.updateUserById(prevHod.id, {
+              user_metadata: { role: 'faculty', designation: 'Professor' },
+            });
+          } catch {
+            // Non-fatal auth metadata sync warning
+          }
+        }
+      }
+
+      // Clear hod_id on any other department that currently points to this person
+      await supabaseAdmin
+        .from('departments')
+        .update({ hod_id: null })
+        .eq('hod_id', hodId)
+        .neq('id', departmentId);
 
       // 1. Update department's appointed hod_id
       const { error: updateDeptErr } = await supabaseAdmin
@@ -86,19 +117,37 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: updateDeptErr.message }, { status: 500 });
       }
 
+      const nextDesignation =
+        hodProfile.role === 'hod' && hodProfile.designation
+          ? hodProfile.designation
+          : `Head of Department (${dept.department_name})`;
+
       // 2. Update profile's department_id and ensure role is 'hod'
       const { error: updateProfErr } = await supabaseAdmin
         .from('profiles')
         .update({
           department_id: departmentId,
           role: 'hod',
-          designation: hodProfile.role === 'hod' ? hodProfile.name : 'Head of Department',
+          designation: nextDesignation,
         })
         .eq('id', hodId);
 
       if (updateProfErr) {
         console.error('Error updating profiles for HOD assignment:', updateProfErr);
         return NextResponse.json({ error: updateProfErr.message }, { status: 500 });
+      }
+
+      // Keep Supabase Auth user_metadata in sync
+      try {
+        await supabaseAdmin.auth.admin.updateUserById(hodId, {
+          user_metadata: {
+            role: 'hod',
+            designation: nextDesignation,
+            department_id: departmentId,
+          },
+        });
+      } catch {
+        // Non-fatal auth metadata sync warning
       }
 
       return NextResponse.json({
@@ -113,6 +162,21 @@ export async function POST(request: Request) {
       });
     } else {
       // Unassign HOD
+      if (dept.hod_id) {
+        const { data: prevHod } = await supabaseAdmin
+          .from('profiles')
+          .select('id, role')
+          .eq('id', dept.hod_id)
+          .maybeSingle();
+
+        if (prevHod && prevHod.role === 'hod') {
+          await supabaseAdmin
+            .from('profiles')
+            .update({ role: 'faculty', designation: 'Professor' })
+            .eq('id', prevHod.id);
+        }
+      }
+
       const { error: unassignErr } = await supabaseAdmin
         .from('departments')
         .update({ hod_id: null })

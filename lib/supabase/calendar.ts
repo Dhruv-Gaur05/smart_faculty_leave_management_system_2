@@ -1,6 +1,26 @@
 import { AcademicHoliday, LeaveCalculationResult } from '@/types';
+import { isServiceRoleConfigured } from '@/lib/supabase/server-admin';
 import fs from 'fs';
 import path from 'path';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function parseIsoDateUtc(dateStr: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() !== month - 1 ||
+    dt.getUTCDate() !== day
+  ) {
+    return null;
+  }
+  return dt;
+}
 
 // Path to persistent fallback file
 const FALLBACK_FILE_PATH = path.join(process.cwd(), 'data', 'academic_holidays.json');
@@ -33,41 +53,42 @@ function writeFallbackHolidays(holidays: AcademicHoliday[]) {
  * Fetch all academic holidays
  */
 export async function getAcademicHolidays(academicYear?: string): Promise<AcademicHoliday[]> {
-  try {
-    // Attempt Supabase fetch
-    const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
-    const client = getSupabaseAdminClient();
-    const query = client
-      .from('academic_holidays')
-      .select('*')
-      .order('date', { ascending: true });
+  if (isServiceRoleConfigured()) {
+    try {
+      const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
+      const client = getSupabaseAdminClient();
+      const query = client
+        .from('academic_holidays')
+        .select('*')
+        .order('date', { ascending: true });
 
-    if (academicYear) {
-      query.eq('academic_year', academicYear);
-    }
+      if (academicYear) {
+        query.eq('academic_year', academicYear);
+      }
 
-    const { data, error } = await query;
-    if (!error && data && data.length > 0) {
-      return (data as Array<{
-        id: string;
-        title: string;
-        date: string;
-        type: AcademicHoliday['type'];
-        description?: string;
-        academic_year?: string;
-        created_at: string;
-      }>).map((item) => ({
-        id: item.id,
-        title: item.title,
-        date: item.date,
-        type: item.type,
-        description: item.description,
-        academicYear: item.academic_year,
-        createdAt: item.created_at,
-      }));
+      const { data, error } = await query;
+      if (!error && Array.isArray(data)) {
+        return (data as Array<{
+          id: string;
+          title: string;
+          date: string;
+          type: AcademicHoliday['type'];
+          description?: string;
+          academic_year?: string;
+          created_at: string;
+        }>).map((item) => ({
+          id: item.id,
+          title: item.title,
+          date: item.date,
+          type: item.type,
+          description: item.description,
+          academicYear: item.academic_year,
+          createdAt: item.created_at,
+        }));
+      }
+    } catch {
+      // Supabase query failed or table doesn't exist yet, continue to fallback
     }
-  } catch {
-    // Supabase query failed or table doesn't exist yet, continue to fallback
   }
 
   // Fallback to local store
@@ -154,21 +175,31 @@ export async function saveBulkAcademicHolidays(
       createdAt: new Date().toISOString(),
     };
 
-    try {
-      const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
-      const client = getSupabaseAdminClient();
-      await client.from('academic_holidays').upsert(
-        {
-          title: newHoliday.title,
-          date: newHoliday.date,
-          type: newHoliday.type,
-          description: newHoliday.description,
-          academic_year: newHoliday.academicYear,
-        },
-        { onConflict: 'date' }
-      );
-    } catch {
-      // Ignored for fallback
+    if (isServiceRoleConfigured()) {
+      try {
+        const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
+        const client = getSupabaseAdminClient();
+        const { data } = await client
+          .from('academic_holidays')
+          .upsert(
+            {
+              title: newHoliday.title,
+              date: newHoliday.date,
+              type: newHoliday.type,
+              description: newHoliday.description,
+              academic_year: newHoliday.academicYear,
+            },
+            { onConflict: 'date' }
+          )
+          .select('id')
+          .single();
+
+        if (data?.id) {
+          newHoliday.id = data.id;
+        }
+      } catch {
+        // Ignored for fallback
+      }
     }
 
     const existingIdx = list.findIndex((item) => item.date === newHoliday.date);
@@ -189,12 +220,14 @@ export async function saveBulkAcademicHolidays(
  * Delete an academic holiday
  */
 export async function deleteAcademicHoliday(id: string): Promise<boolean> {
-  try {
-    const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
-    const client = getSupabaseAdminClient();
-    await client.from('academic_holidays').delete().eq('id', id);
-  } catch {
-    // Continue
+  if (isServiceRoleConfigured() && UUID_REGEX.test(id)) {
+    try {
+      const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
+      const client = getSupabaseAdminClient();
+      await client.from('academic_holidays').delete().eq('id', id);
+    } catch {
+      // Continue
+    }
   }
 
   const list = readFallbackHolidays();
@@ -213,10 +246,10 @@ export async function calculateLeaveDaysWithCalendar(
   toDateStr: string,
   leaveTypeName?: string
 ): Promise<LeaveCalculationResult> {
-  const start = new Date(fromDateStr);
-  const end = new Date(toDateStr);
+  const start = parseIsoDateUtc(fromDateStr);
+  const end = parseIsoDateUtc(toDateStr);
 
-  if (isNaN(start.getTime()) || isNaN(end.getTime()) || start > end) {
+  if (!start || !end || start > end) {
     return {
       totalDays: 0,
       workingDays: 0,
@@ -239,7 +272,7 @@ export async function calculateLeaveDaysWithCalendar(
   const holidaysFound: AcademicHoliday[] = [];
 
   const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-  const cur = new Date(start);
+  const cur = new Date(start.getTime());
 
   // Is this leave category one that deducts ONLY working days?
   // By standard Indian University ordinances: Casual Leave (CL) & Duty Leave (DL) deduct only working days.
@@ -253,9 +286,9 @@ export async function calculateLeaveDaysWithCalendar(
   while (cur <= end) {
     totalDays++;
     const dateStr = cur.toISOString().split('T')[0];
-    const dayOfWeek = cur.getDay(); // 0 is Sunday, 6 is Saturday
+    const dayOfWeek = cur.getUTCDay(); // 0 is Sunday, 6 is Saturday
     const dayName = dayNames[dayOfWeek];
-    const isWeekend = dayOfWeek === 0; // Standard academic Sunday; (and optionally Saturday)
+    const isWeekend = dayOfWeek === 0; // Standard academic Sunday
     const holiday = holidayMap.get(dateStr);
 
     if (isWeekend) {
@@ -285,7 +318,7 @@ export async function calculateLeaveDaysWithCalendar(
       isDeductible,
     });
 
-    cur.setDate(cur.getDate() + 1);
+    cur.setUTCDate(cur.getUTCDate() + 1);
   }
 
   const workingDays = details.filter((d) => d.isDeductible).length;

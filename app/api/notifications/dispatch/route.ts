@@ -1,9 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { dispatchWorkflowNotification, WorkflowNotificationEvent } from '@/lib/notifications/dispatcher';
-import { getSupabaseAdminClient } from '@/lib/supabase/server-admin';
+import { getSupabaseAdminClient, isServiceRoleConfigured, verifyRequestCaller } from '@/lib/supabase/server-admin';
 
 export async function POST(req: NextRequest) {
   try {
+    if (isServiceRoleConfigured()) {
+      const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
+      if (!caller || authError) {
+        return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
+      }
+    }
+
     const body = await req.json();
     const {
       event,
@@ -38,31 +45,44 @@ export async function POST(req: NextRequest) {
       if (facultyId) {
         const { data: facProfile } = await client
           .from('profiles')
-          .select('name, email, department_id, departments(department_name)')
+          .select('name, email, department_id, departments:department_id(department_name, hod_id)')
           .eq('id', facultyId)
           .single();
 
         if (facProfile) {
           facultyName = facProfile.name || facultyName;
-          const dept = (facProfile as unknown as { departments?: { department_name?: string } | null })?.departments;
+          const dept = (facProfile as unknown as { departments?: { department_name?: string; hod_id?: string | null } | null })?.departments;
           if (dept?.department_name) {
             departmentName = dept.department_name;
           }
 
           // If event is for HOD (new leave or clarification response), find HOD
           if (event === 'NEW_LEAVE_APPLICATION' || event === 'CLARIFICATION_SUBMITTED') {
-            const { data: hodProfile } = await client
-              .from('profiles')
-              .select('id, name, email')
-              .eq('department_id', facProfile.department_id)
-              .eq('role', 'hod')
-              .limit(1)
-              .single();
+            if (facProfile.department_id) {
+              const { data: hodProfile } = await client
+                .from('profiles')
+                .select('id, name, email')
+                .eq('department_id', facProfile.department_id)
+                .eq('role', 'hod')
+                .limit(1)
+                .maybeSingle();
 
-            if (hodProfile) {
-              recipientId = hodProfile.id;
-              recipientEmail = hodProfile.email;
-              recipientName = hodProfile.name || 'Head of Department';
+              if (hodProfile) {
+                recipientId = hodProfile.id;
+                recipientEmail = hodProfile.email;
+                recipientName = hodProfile.name || 'Head of Department';
+              } else if (dept?.hod_id) {
+                const { data: deptHod } = await client
+                  .from('profiles')
+                  .select('id, name, email')
+                  .eq('id', dept.hod_id)
+                  .maybeSingle();
+                if (deptHod) {
+                  recipientId = deptHod.id;
+                  recipientEmail = deptHod.email;
+                  recipientName = deptHod.name || 'Head of Department';
+                }
+              }
             }
           } else {
             // Event is for Faculty (approved, rejected, clarification requested)

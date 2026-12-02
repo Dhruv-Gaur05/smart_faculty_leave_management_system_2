@@ -181,7 +181,7 @@ export default function AdminPortalPage() {
     return () => {
       active = false;
     };
-  }, [session]);
+  }, [session?.access_token]);
 
   const handleCreateDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -468,6 +468,7 @@ export default function AdminPortalPage() {
                   variant="primary"
                   onClick={() => {
                     setStaffModalDefaultRole('hod');
+                    setStaffModalDefaultDeptId(undefined);
                     setIsAddStaffOpen(true);
                   }}
                   className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold uppercase tracking-wider text-xs px-3.5 py-1.5 rounded-lg shadow-sm"
@@ -858,6 +859,7 @@ export default function AdminPortalPage() {
                   variant="primary"
                   onClick={() => {
                     setStaffModalDefaultRole('faculty');
+                    setStaffModalDefaultDeptId(undefined);
                     setIsAddStaffOpen(true);
                   }}
                 >
