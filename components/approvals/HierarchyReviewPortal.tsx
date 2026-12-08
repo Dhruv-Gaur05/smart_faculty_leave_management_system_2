@@ -13,7 +13,7 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { LeaveRequest } from '@/types';
 import { UserRole } from '@/types/database';
-import { ROLE_LABELS } from '@/lib/auth/roles';
+import { ROLE_LABELS, getTransferTargetsForRole } from '@/lib/auth/roles';
 import {
   CheckCircle2,
   XCircle,
@@ -29,6 +29,7 @@ import {
   MessageSquare,
   Printer,
   AlertCircle,
+  ArrowUpRight,
 } from 'lucide-react';
 
 interface SubordinateMember {
@@ -62,7 +63,8 @@ export const HierarchyReviewPortal: React.FC<HierarchyReviewPortalProps> = ({ po
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [commentsById, setCommentsById] = useState<Record<string, string>>({});
-  const [recordFilter, setRecordFilter] = useState<'all' | 'pending' | 'reviewed'>('all');
+  const [recordFilter, setRecordFilter] = useState<'all' | 'pending' | 'forwarded' | 'reviewed'>('all');
+  const transferTargets = getTransferTargetsForRole(portalRole);
 
   const [selectedSlipItem, setSelectedSlipItem] = useState<LeaveRequest | null>(null);
   const [isSanctionSlipOpen, setIsSanctionSlipOpen] = useState(false);
@@ -168,6 +170,14 @@ export const HierarchyReviewPortal: React.FC<HierarchyReviewPortalProps> = ({ po
                 ...item,
                 status: newStatus,
                 hodComment: remarks || item.hodComment,
+                approvalsHistory: [
+                  ...(item.approvalsHistory || []),
+                  {
+                    action: dbAction,
+                    remarks: remarks || `Action recorded by ${ROLE_LABELS[portalRole]}: ${dbAction}`,
+                    action_time: new Date().toISOString(),
+                  },
+                ],
               }
             : item
         )
@@ -186,9 +196,74 @@ export const HierarchyReviewPortal: React.FC<HierarchyReviewPortalProps> = ({ po
     }
   };
 
+  const handleTransferHigher = async (leaveId: string) => {
+    const targetRole = transferTargets[0];
+    if (!targetRole) return;
+    setProcessingId(leaveId);
+    const remarks =
+      (commentsById[leaveId] || '').trim() ||
+      `Recommended & transferred higher by ${ROLE_LABELS[portalRole]} to ${ROLE_LABELS[targetRole]}.`;
+
+    try {
+      if (isLiveSupabase) {
+        const res = await fetch('/api/leaves/review', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+          },
+          body: JSON.stringify({ leaveId, action: 'transfer', targetRole, remarks }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.success) {
+          showFeedback('error', data.error || 'Failed to transfer leave application higher.');
+          setProcessingId(null);
+          return;
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      setRequests((prev) =>
+        prev.map((item) =>
+          item.id === leaveId
+            ? {
+                ...item,
+                status: 'Pending Vice Chancellor',
+                forwardedToRole: targetRole,
+                canAct: false,
+                hodComment: remarks,
+                approvalsHistory: [
+                  ...(item.approvalsHistory || []),
+                  {
+                    action: `transferred_to_${targetRole}`,
+                    remarks,
+                    action_time: nowIso,
+                  },
+                ],
+              }
+            : item
+        )
+      );
+      setCommentsById((prev) => {
+        const next = { ...prev };
+        delete next[leaveId];
+        return next;
+      });
+      showFeedback(
+        'success',
+        `Application ${leaveId.slice(0, 8).toUpperCase()} transferred higher to ${ROLE_LABELS[targetRole]}. Lower tiers will be notified upon approval.`
+      );
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
   const filteredRequests = requests.filter((r) => {
     if (recordFilter === 'pending') {
-      return r.status.startsWith('Pending') || r.status === 'Clarification Requested';
+      return (r.canAct ?? true) && (r.status.startsWith('Pending') || r.status === 'Clarification Requested');
+    }
+    if (recordFilter === 'forwarded') {
+      return isPrincipal && r.status === 'Pending Vice Chancellor';
     }
     if (recordFilter === 'reviewed') {
       return r.status === 'Approved' || r.status === 'Rejected';
@@ -284,7 +359,11 @@ export const HierarchyReviewPortal: React.FC<HierarchyReviewPortalProps> = ({ po
                 <Clock className="w-4 h-4 text-amber-700" /> Pending Review
               </div>
               <div className="text-2xl font-bold text-amber-950 mt-1.5">
-                {requests.filter((r) => r.status.startsWith('Pending') || r.status === 'Clarification Requested').length}{' '}
+                {
+                  requests.filter(
+                    (r) => (r.canAct ?? true) && (r.status.startsWith('Pending') || r.status === 'Clarification Requested')
+                  ).length
+                }{' '}
                 <span className="text-xs font-semibold text-slate-600">Requests</span>
               </div>
             </div>
@@ -312,10 +391,10 @@ export const HierarchyReviewPortal: React.FC<HierarchyReviewPortalProps> = ({ po
           {/* Review Queue */}
           <div id="approvals">
             <Card
-              title={`${isPrincipal ? 'HOD' : 'Principal'} Leave Review Queue`}
-              subtitle={`Applications routed to ${ROLE_LABELS[portalRole]} for final sanction`}
+              title={`${isPrincipal ? 'HOD & Escalated' : 'Principal & Escalated'} Leave Review Queue`}
+              subtitle={`Applications routed to ${ROLE_LABELS[portalRole]} for review or upward escalation`}
               action={
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <button
                     type="button"
                     onClick={() => setRecordFilter('all')}
@@ -334,6 +413,17 @@ export const HierarchyReviewPortal: React.FC<HierarchyReviewPortalProps> = ({ po
                   >
                     Pending
                   </button>
+                  {isPrincipal && (
+                    <button
+                      type="button"
+                      onClick={() => setRecordFilter('forwarded')}
+                      className={`px-3 py-1.5 text-xs font-bold rounded-lg border cursor-pointer ${
+                        recordFilter === 'forwarded' ? 'bg-indigo-700 text-white border-indigo-700' : 'bg-white text-slate-700 border-slate-300'
+                      }`}
+                    >
+                      Transferred
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setRecordFilter('reviewed')}
@@ -372,7 +462,13 @@ export const HierarchyReviewPortal: React.FC<HierarchyReviewPortalProps> = ({ po
                             ID: <span className="font-mono font-bold text-slate-800">{item.employeeId}</span> | Unit: {item.department} | Applied: {item.appliedOn}
                           </p>
                         </div>
-                        <div className="flex items-center space-x-2">
+                        <div className="flex items-center flex-wrap gap-2">
+                          {item.transferHistory && item.transferHistory.length > 0 && (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 border border-indigo-300">
+                              <ArrowUpRight className="w-3 h-3" />
+                              Escalated ({ROLE_LABELS[item.transferHistory[item.transferHistory.length - 1].fromRole]} → {ROLE_LABELS[item.transferHistory[item.transferHistory.length - 1].toRole]})
+                            </span>
+                          )}
                           <span className="text-xs font-mono font-bold bg-slate-200/80 px-2.5 py-0.5 rounded text-slate-800">
                             {item.id.slice(0, 8).toUpperCase()}
                           </span>
@@ -445,45 +541,70 @@ export const HierarchyReviewPortal: React.FC<HierarchyReviewPortalProps> = ({ po
                         </div>
                       )}
 
-                      {(item.status.startsWith('Pending') || item.status === 'Clarification Requested') && (
-                        <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <input
-                            type="text"
-                            aria-label={`Review remarks for ${item.facultyName}`}
-                            placeholder={`Add ${ROLE_LABELS[portalRole]} review remarks or conditions...`}
-                            value={commentsById[item.id] || ''}
-                            onChange={(e) => setCommentsById((prev) => ({ ...prev, [item.id]: e.target.value }))}
-                            className="flex-1 py-2 px-3 text-xs border border-slate-300 focus:outline-none focus:border-blue-900 rounded-lg bg-white text-slate-900"
-                          />
-                          <div className="flex items-center space-x-2 shrink-0">
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              disabled={processingId === item.id}
-                              onClick={() => handleDecision(item.id, 'Approved')}
-                              className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-lg"
-                            >
-                              {processingId === item.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 mr-1" />}
-                              Approve
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={processingId === item.id}
-                              onClick={() => handleDecision(item.id, 'Clarification Requested')}
-                              className="text-xs rounded-lg"
-                            >
-                              <HelpCircle className="w-3.5 h-3.5 mr-1" /> Clarify
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="danger"
-                              disabled={processingId === item.id}
-                              onClick={() => handleDecision(item.id, 'Rejected')}
-                              className="text-xs rounded-lg"
-                            >
-                              <XCircle className="w-3.5 h-3.5 mr-1" /> Reject
-                            </Button>
+                      {isPrincipal && (item.canAct === false) && item.status === 'Pending Vice Chancellor' && (
+                        <div className="pt-3 border-t border-slate-200 flex items-center gap-2 text-xs bg-indigo-50/80 px-3 py-2.5 rounded-lg border border-indigo-200 text-indigo-950 font-semibold">
+                          <ArrowUpRight className="w-4 h-4 text-indigo-700 shrink-0" />
+                          <span>Transferred higher to Vice Chancellor — awaiting final sanction. Lower tiers will be notified upon approval.</span>
+                        </div>
+                      )}
+
+                      {(item.canAct ?? true) && (item.status.startsWith('Pending') || item.status === 'Clarification Requested') && (
+                        <div className="pt-3 border-t border-slate-200 space-y-2.5">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <input
+                              type="text"
+                              aria-label={`Review remarks for ${item.facultyName}`}
+                              placeholder={`Add ${ROLE_LABELS[portalRole]} review remarks or forwarding note...`}
+                              value={commentsById[item.id] || ''}
+                              onChange={(e) => setCommentsById((prev) => ({ ...prev, [item.id]: e.target.value }))}
+                              className="flex-1 py-2 px-3 text-xs border border-slate-300 focus:outline-none focus:border-blue-900 rounded-lg bg-white text-slate-900"
+                            />
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                disabled={processingId === item.id}
+                                onClick={() => handleDecision(item.id, 'Approved')}
+                                className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-lg"
+                              >
+                                {processingId === item.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 mr-1" />}
+                                Approve
+                              </Button>
+                              {transferTargets.length > 0 && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={processingId === item.id}
+                                  onClick={() => handleTransferHigher(item.id)}
+                                  className="bg-indigo-700 hover:bg-indigo-800 text-white border-indigo-700 font-bold text-xs rounded-lg"
+                                >
+                                  {processingId === item.id ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : (
+                                    <ArrowUpRight className="w-3.5 h-3.5 mr-1" />
+                                  )}
+                                  Transfer to {ROLE_LABELS[transferTargets[0]]}
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={processingId === item.id}
+                                onClick={() => handleDecision(item.id, 'Clarification Requested')}
+                                className="text-xs rounded-lg"
+                              >
+                                <HelpCircle className="w-3.5 h-3.5 mr-1" /> Clarify
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                disabled={processingId === item.id}
+                                onClick={() => handleDecision(item.id, 'Rejected')}
+                                className="text-xs rounded-lg"
+                              >
+                                <XCircle className="w-3.5 h-3.5 mr-1" /> Reject
+                              </Button>
+                            </div>
                           </div>
                         </div>
                       )}

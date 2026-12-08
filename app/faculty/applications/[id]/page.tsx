@@ -17,6 +17,7 @@ import {
   respondToClarification,
   DetailedLeaveApplication,
 } from '@/lib/supabase/faculty';
+import { getPendingStatusLabelForApplicantRole } from '@/lib/auth/roles';
 import {
   ArrowLeft,
   Calendar,
@@ -66,7 +67,7 @@ export default function FacultyApplicationDetailsPage() {
 
       try {
         const [appData, prof] = await Promise.all([
-          getFacultyApplicationById(applicationId, user.id),
+          getFacultyApplicationById(applicationId, user.id, session?.access_token),
           getFacultyProfile(user.id),
         ]);
 
@@ -262,7 +263,14 @@ export default function FacultyApplicationDetailsPage() {
                     <span className="text-[10px] font-bold text-slate-600 uppercase tracking-widest block mb-1">
                       Current Review Status
                     </span>
-                    <Badge status={application.status} className="text-xs px-3.5 py-1" />
+                    <Badge
+                      status={
+                        application.status === 'pending'
+                          ? getPendingStatusLabelForApplicantRole(activeRole, application.forwarded_to_role)
+                          : application.status
+                      }
+                      className="text-xs px-3.5 py-1"
+                    />
                   </div>
                 </div>
 

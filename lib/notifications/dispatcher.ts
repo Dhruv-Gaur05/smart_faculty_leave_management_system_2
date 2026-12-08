@@ -9,11 +9,15 @@ export interface WorkflowNotificationEvent {
     | 'LEAVE_APPROVED'
     | 'LEAVE_REJECTED'
     | 'CLARIFICATION_REQUESTED'
-    | 'CLARIFICATION_SUBMITTED';
+    | 'CLARIFICATION_SUBMITTED'
+    | 'LEAVE_TRANSFERRED'
+    | 'LOWER_TIER_LEAVE_APPROVED';
   applicationId: string;
   recipientId: string;
   recipientEmail: string;
   recipientName: string;
+  recipientRole?: UserRole;
+  targetReviewerRole?: UserRole;
   facultyName: string;
   leaveType: string;
   startDate: string;
@@ -28,7 +32,8 @@ export interface WorkflowNotificationEvent {
 
 export async function dispatchWorkflowNotification(eventData: WorkflowNotificationEvent) {
   const origin = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-  const targetReviewerRole = getApproverRoleForApplicant(eventData.applicantRole);
+  const targetReviewerRole =
+    eventData.targetReviewerRole || getApproverRoleForApplicant(eventData.applicantRole);
   const reviewQueueUrl = `${getReviewQueuePathForRole(targetReviewerRole)}#approvals`;
   const authorityLabel = eventData.approverTitle || 'Reviewing Authority';
 
@@ -53,6 +58,17 @@ export async function dispatchWorkflowNotification(eventData: WorkflowNotificati
       actionButtonText = 'Review & Sanction Application';
       break;
 
+    case 'LEAVE_TRANSFERRED':
+      inAppTitle = `Escalated Leave Application: ${eventData.facultyName}`;
+      inAppMessage = `${authorityLabel} transferred ${eventData.facultyName}'s ${eventData.leaveType} (${eventData.totalDays} days: ${eventData.startDate} to ${eventData.endDate}) to you for higher sanction.${eventData.hodRemarks ? ` Note: "${eventData.hodRemarks}"` : ''}`;
+      inAppType = 'leave_applied';
+      actionUrl = reviewQueueUrl;
+      emailSubject = `Transferred Leave Application from ${eventData.facultyName} (${eventData.leaveType})`;
+      headline = `Leave Application Transferred Higher For Review`;
+      statusBadge = { label: 'Transferred Higher', color: '#1e3a8a', bgColor: '#dbeafe' };
+      actionButtonText = 'Review Escalated Application';
+      break;
+
     case 'LEAVE_APPROVED':
       inAppTitle = `Leave Officially Sanctioned!`;
       inAppMessage = `Your application for ${eventData.leaveType} (${eventData.startDate} to ${eventData.endDate}) has been sanctioned by ${authorityLabel}.`;
@@ -62,6 +78,19 @@ export async function dispatchWorkflowNotification(eventData: WorkflowNotificati
       headline = `Official Leave Sanction Order Accorded`;
       statusBadge = { label: 'Approved & Recorded', color: '#14532d', bgColor: '#dcfce7' };
       actionButtonText = 'Download Official Sanction Slip';
+      break;
+
+    case 'LOWER_TIER_LEAVE_APPROVED':
+      inAppTitle = `Approved by Higher Authority: ${eventData.facultyName}`;
+      inAppMessage = `${eventData.facultyName}'s ${eventData.leaveType} (${eventData.startDate} to ${eventData.endDate}) has been approved by ${authorityLabel}.`;
+      inAppType = 'leave_approved';
+      actionUrl = eventData.recipientRole
+        ? `${getReviewQueuePathForRole(eventData.recipientRole)}#approvals`
+        : '/faculty/applications';
+      emailSubject = `Hierarchy Update — Approved by ${authorityLabel}: ${eventData.facultyName}`;
+      headline = `Higher-Rank Approval Confirmation`;
+      statusBadge = { label: 'Approved by Higher Authority', color: '#14532d', bgColor: '#dcfce7' };
+      actionButtonText = 'View Approved Record';
       break;
 
     case 'LEAVE_REJECTED':

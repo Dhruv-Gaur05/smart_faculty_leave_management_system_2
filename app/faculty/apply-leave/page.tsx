@@ -293,11 +293,13 @@ export default function ApplyLeavePage() {
       const { data, error } = await submitLeaveApplication({
         facultyId: user.id,
         leaveTypeId: selectedTypeId,
+        leaveTypeName: currentLeaveType?.name,
         fromDate,
         toDate,
         days: calculatedDays,
         reason: trimmedReason,
         contactDuringLeave: contactDuringLeave.trim(),
+        accessToken: session?.access_token,
       });
 
       if (error) {

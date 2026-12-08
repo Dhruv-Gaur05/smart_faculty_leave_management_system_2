@@ -3,6 +3,8 @@ import { dispatchWorkflowNotification, WorkflowNotificationEvent } from '@/lib/n
 import { getSupabaseAdminClient, isServiceRoleConfigured, verifyRequestCaller } from '@/lib/supabase/server-admin';
 import { applyRateLimit } from '@/lib/security/rateLimit';
 import { canReviewerActOnApplicant, getApproverRoleForApplicant, ROLE_LABELS } from '@/lib/auth/roles';
+import { getQuickTestProfileByRole, isQuickTestAuthEnabled } from '@/lib/security/testSession';
+import { getExecutiveDemoLeaves, getLeaveWorkflowState } from '@/lib/leaves/transfers';
 import { UserRole } from '@/types/database';
 
 const ALLOWED_EVENTS: ReadonlySet<WorkflowNotificationEvent['event']> = new Set([
@@ -104,12 +106,18 @@ export async function POST(req: NextRequest) {
     if (isServiceRoleConfigured()) {
       const client = getSupabaseAdminClient();
 
-      // Verify ownership / hierarchy scoping against leave_applications
-      const { data: appRow } = await client
+      // Verify ownership / hierarchy scoping against leave_applications or demo executive fallback
+      const { data: dbAppRow } = await client
         .from('leave_applications')
         .select('id, faculty_id')
         .eq('id', applicationId)
         .maybeSingle();
+
+      const demoExecApp = !dbAppRow
+        ? getExecutiveDemoLeaves().find((l) => l.id === applicationId) ?? null
+        : null;
+
+      const appRow = dbAppRow || (demoExecApp ? { id: demoExecApp.id, faculty_id: demoExecApp.faculty_id } : null);
 
       if (!appRow) {
         return NextResponse.json(
@@ -132,15 +140,35 @@ export async function POST(req: NextRequest) {
         .eq('id', targetFacultyId)
         .maybeSingle();
 
+      if (!facProfile && demoExecApp) {
+        applicantRole = demoExecApp.applicant_role;
+        facultyName = demoExecApp.faculty_name;
+        departmentName = demoExecApp.department_name;
+        const wf = getLeaveWorkflowState(applicationId);
+        const targetRole = wf?.forwardedToRole || getApproverRoleForApplicant(applicantRole);
+        const approvers = isQuickTestAuthEnabled() ? getQuickTestProfileByRole(targetRole) : null;
+        if (APPLICANT_SELF_EVENTS.has(event) && approvers) {
+          recipientId = approvers.id;
+          recipientEmail = approvers.email;
+          recipientName = approvers.name;
+        } else if (!APPLICANT_SELF_EVENTS.has(event)) {
+          recipientId = demoExecApp.faculty_id;
+          recipientEmail = demoExecApp.faculty_email;
+          recipientName = demoExecApp.faculty_name;
+        }
+      }
+
       if (facProfile) {
         applicantRole = (facProfile.role as UserRole) || 'faculty';
+        const wfState = getLeaveWorkflowState(applicationId);
         if (
           DECISION_EVENTS.has(event) &&
           !canReviewerActOnApplicant(
             caller.profile.role,
             caller.profile.department_id,
             applicantRole,
-            facProfile.department_id
+            facProfile.department_id,
+            wfState?.forwardedToRole
           )
         ) {
           return NextResponse.json(
@@ -161,7 +189,9 @@ export async function POST(req: NextRequest) {
         }
 
         if (APPLICANT_SELF_EVENTS.has(event)) {
-          const targetApproverRole = getApproverRoleForApplicant(applicantRole);
+          const workflowState = getLeaveWorkflowState(applicationId);
+          const targetApproverRole =
+            workflowState?.forwardedToRole || getApproverRoleForApplicant(applicantRole);
 
           if (targetApproverRole === 'hod' && facProfile.department_id) {
             const { data: hodProfile } = await client
@@ -202,6 +232,13 @@ export async function POST(req: NextRequest) {
               recipientId = approverProfile.id;
               recipientEmail = approverProfile.email;
               recipientName = approverProfile.name || ROLE_LABELS[targetApproverRole];
+            } else if (isQuickTestAuthEnabled()) {
+              const fallbackApprover = getQuickTestProfileByRole(targetApproverRole);
+              if (fallbackApprover) {
+                recipientId = fallbackApprover.id;
+                recipientEmail = fallbackApprover.email;
+                recipientName = fallbackApprover.name;
+              }
             }
           }
         } else {

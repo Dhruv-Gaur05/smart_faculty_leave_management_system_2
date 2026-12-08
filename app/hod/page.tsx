@@ -25,10 +25,13 @@ import {
   KeyRound,
   FileText,
   MessageSquare,
-  Printer
+  Printer,
+  ArrowUpRight
 } from 'lucide-react';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useAuth } from '@/lib/auth/AuthContext';
+import { ROLE_LABELS } from '@/lib/auth/roles';
+import { UserRole } from '@/types/database';
 import {
   getHodDepartmentApplications,
   recordHodDecision,
@@ -84,7 +87,8 @@ export default function HodPortalPage() {
   const [actionFeedback, setActionFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [selectedItem, setSelectedItem] = useState<LeaveRequest | null>(null);
   const [commentsById, setCommentsById] = useState<Record<string, string>>({});
-  const [recordFilter, setRecordFilter] = useState<'all' | 'pending' | 'reviewed'>('all');
+  const [transferTargetById, setTransferTargetById] = useState<Record<string, UserRole>>({});
+  const [recordFilter, setRecordFilter] = useState<'all' | 'pending' | 'forwarded' | 'reviewed'>('all');
 
   // Add Faculty Modal
   const [isAddFacultyOpen, setIsAddFacultyOpen] = useState(false);
@@ -108,6 +112,58 @@ export default function HodPortalPage() {
   const deptId = profile?.department_id || null;
 
   const fetchHodPayload = async (targetDeptId: string | null, token?: string) => {
+    if (token) {
+      const [reviewRes, deptMeta, apiReady] = await Promise.all([
+        fetch('/api/leaves/review', {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: 'no-store',
+        }).then((r) => r.json().catch(() => null)),
+        getHodDepartmentInfo(targetDeptId),
+        checkUserProvisioningStatus(token),
+      ]);
+
+      if (reviewRes?.success) {
+        const requestsList: LeaveRequest[] = Array.isArray(reviewRes.requests) ? reviewRes.requests : [];
+        const subs = Array.isArray(reviewRes.subordinates) ? reviewRes.subordinates : [];
+        const mappedRoster: DepartmentFacultyMember[] = subs.map((s: {
+          id: string;
+          employee_id: string;
+          name: string;
+          email: string;
+          designation: string;
+          created_at?: string;
+        }) => ({
+          id: s.id,
+          employee_id: s.employee_id,
+          name: s.name,
+          email: s.email,
+          designation: s.designation,
+          created_at: s.created_at || new Date().toISOString(),
+        }));
+        const todayStr = new Date().toISOString().split('T')[0];
+        const thisMonthPrefix = todayStr.slice(0, 7);
+        const deptStats: DepartmentStats = {
+          totalFaculty: mappedRoster.length,
+          activeLeavesToday: requestsList.filter(
+            (r) => r.status === 'Approved' && r.startDate <= todayStr && r.endDate >= todayStr
+          ).length,
+          pendingApprovals: requestsList.filter(
+            (r) => (r.canAct ?? true) && (r.status === 'Pending HOD' || r.status === 'Clarification Requested')
+          ).length,
+          approvedThisMonth: requestsList.filter(
+            (r) => r.status === 'Approved' && (r.appliedOn || '').startsWith(thisMonthPrefix)
+          ).length,
+        };
+        return {
+          liveApps: requestsList,
+          deptStats,
+          deptMeta,
+          facultyRoster: mappedRoster,
+          apiReady,
+        };
+      }
+    }
+
     const [liveApps, deptStats, deptMeta, facultyRoster, apiReady] = await Promise.all([
       getHodDepartmentApplications(targetDeptId),
       getDepartmentStats(targetDeptId),
@@ -188,7 +244,22 @@ export default function HodPortalPage() {
     const itemComment = (commentsById[id] || '').trim();
     const remarks = itemComment || `Updated by HOD (${newStatus})`;
 
-    if (user?.id) {
+    if (session?.access_token) {
+      const apiRes = await fetch('/api/leaves/review', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ leaveId: id, action: dbAction, remarks }),
+      });
+      const apiJson = await apiRes.json().catch(() => ({}));
+      if (!apiRes.ok || !apiJson.success) {
+        showFeedback('error', `Failed to update application: ${apiJson.error || 'Server error'}`);
+        setProcessingId(null);
+        return;
+      }
+    } else if (user?.id) {
       const result = await recordHodDecision(id, user.id, dbAction, remarks, session?.access_token);
       if (!result.success) {
         showFeedback('error', `Failed to update application: ${result.error || 'Database error'}`);
@@ -218,7 +289,7 @@ export default function HodPortalPage() {
       )
     );
 
-    showFeedback('success', `Application ${id} status updated to "${newStatus}" and recorded in Supabase audit.`);
+    showFeedback('success', `Application ${id} status updated to "${newStatus}".`);
     if (selectedItem?.id === id) setSelectedItem(null);
     setCommentsById((prev) => {
       const next = { ...prev };
@@ -228,9 +299,80 @@ export default function HodPortalPage() {
     setProcessingId(null);
   };
 
+  const handleTransferHigher = async (id: string) => {
+    const targetRole: UserRole = transferTargetById[id] || 'principal';
+    const itemComment = (commentsById[id] || '').trim();
+    const remarks =
+      itemComment || `Recommended & transferred higher by HOD to ${ROLE_LABELS[targetRole]}.`;
+
+    setProcessingId(id);
+    try {
+      if (session?.access_token) {
+        const res = await fetch('/api/leaves/review', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({
+            leaveId: id,
+            action: 'transfer',
+            targetRole,
+            remarks,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.success) {
+          showFeedback('error', data.error || 'Failed to transfer leave application higher.');
+          setProcessingId(null);
+          return;
+        }
+      }
+
+      const nextStatus = targetRole === 'vice_chancellor' ? 'Pending Vice Chancellor' : 'Pending Principal';
+      const nowIso = new Date().toISOString();
+      setRequests((prev) =>
+        prev.map((req) =>
+          req.id === id
+            ? {
+                ...req,
+                status: nextStatus,
+                forwardedToRole: targetRole,
+                canAct: false,
+                hodComment: remarks,
+                approvalsHistory: [
+                  ...(req.approvalsHistory || []),
+                  {
+                    action: `transferred_to_${targetRole}`,
+                    remarks,
+                    action_time: nowIso,
+                  },
+                ],
+              }
+            : req
+        )
+      );
+
+      showFeedback(
+        'success',
+        `Application transferred higher to ${ROLE_LABELS[targetRole]}. You will be notified once approved.`
+      );
+      setCommentsById((prev) => {
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    } finally {
+      setProcessingId(null);
+    }
+  };
+
   const filteredRequests = requests.filter((r) => {
     if (recordFilter === 'pending') {
-      return r.status === 'Pending HOD' || r.status === 'Clarification Requested';
+      return (r.canAct ?? true) && (r.status === 'Pending HOD' || r.status === 'Clarification Requested');
+    }
+    if (recordFilter === 'forwarded') {
+      return r.status === 'Pending Principal' || r.status === 'Pending Vice Chancellor';
     }
     if (recordFilter === 'reviewed') {
       return r.status === 'Approved' || r.status === 'Rejected';
@@ -411,6 +553,17 @@ export default function HodPortalPage() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => setRecordFilter('forwarded')}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
+                      recordFilter === 'forwarded'
+                        ? 'bg-indigo-700 text-white border-indigo-700 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    Transferred
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setRecordFilter('reviewed')}
                     className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
                       recordFilter === 'reviewed'
@@ -534,6 +687,27 @@ export default function HodPortalPage() {
                                     <p className="text-slate-900 font-medium pl-4">{appr.remarks || 'Clarification requested'}</p>
                                   </div>
                                 );
+                              } else if (appr.action.startsWith('transferred_to_')) {
+                                const targetName = ROLE_LABELS[appr.action.replace('transferred_to_', '') as UserRole] || 'Higher Authority';
+                                return (
+                                  <div
+                                    key={idx}
+                                    className="p-2.5 rounded-lg bg-indigo-50/90 border border-indigo-200 text-xs text-indigo-950 flex flex-col gap-1"
+                                  >
+                                    <div className="flex items-center justify-between text-[11px] font-bold text-indigo-900">
+                                      <span className="flex items-center gap-1">
+                                        <ArrowUpRight className="w-3.5 h-3.5 text-indigo-700" />
+                                        Transferred Higher to {targetName}:
+                                      </span>
+                                      {appr.action_time && (
+                                        <span className="text-[10px] text-indigo-700 font-mono font-normal">
+                                          {new Date(appr.action_time).toLocaleDateString()}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {appr.remarks && <p className="text-slate-900 font-medium pl-4">{appr.remarks}</p>}
+                                  </div>
+                                );
                               } else {
                                 return (
                                   <div
@@ -542,7 +716,7 @@ export default function HodPortalPage() {
                                   >
                                     <div className="flex items-center justify-between text-[11px] font-bold text-slate-700">
                                       <span>
-                                        HOD Decision: {appr.action.toUpperCase()}
+                                        Authority Decision: {appr.action.toUpperCase()}
                                       </span>
                                       {appr.action_time && (
                                         <span className="text-[10px] text-slate-500 font-mono font-normal">
@@ -590,56 +764,108 @@ export default function HodPortalPage() {
                           </button>
                         </div>
                       )}
-                      {(item.status === 'Pending HOD' || item.status === 'Clarification Requested') && (
-                        <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          <input
-                            type="text"
-                            placeholder={
-                              item.status === 'Clarification Requested'
-                                ? 'Override clarification / add decision remarks...'
-                                : 'Add HOD review comments or substitution remarks...'
-                            }
-                            value={commentsById[item.id] || ''}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setSelectedItem(item);
-                              setCommentsById((prev) => ({ ...prev, [item.id]: val }));
-                            }}
-                            className="flex-1 py-2 px-3 text-xs border border-slate-300 focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 rounded-lg bg-white text-slate-900 placeholder:text-slate-500 font-medium shadow-2xs"
-                          />
+                      {(item.status === 'Pending Principal' || item.status === 'Pending Vice Chancellor') && (
+                        <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-2 text-xs bg-indigo-50/70 px-3 py-2.5 rounded-lg border border-indigo-200 text-indigo-950">
+                          <span className="flex items-center gap-1.5 font-semibold">
+                            <ArrowUpRight className="w-4 h-4 text-indigo-700 shrink-0" />
+                            <span>
+                              Transferred higher to{' '}
+                              <strong>
+                                {item.status === 'Pending Vice Chancellor' ? 'Vice Chancellor' : 'Principal'}
+                              </strong>{' '}
+                              — you will be notified once higher authority approves.
+                            </span>
+                          </span>
+                        </div>
+                      )}
+                      {(item.canAct ?? true) &&
+                        (item.status === 'Pending HOD' || item.status === 'Clarification Requested') && (
+                        <div className="pt-3 border-t border-slate-200 space-y-2.5">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <input
+                              type="text"
+                              placeholder={
+                                item.status === 'Clarification Requested'
+                                  ? 'Override clarification / add decision or forwarding remarks...'
+                                  : 'Add HOD review comments or forwarding note...'
+                              }
+                              value={commentsById[item.id] || ''}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setSelectedItem(item);
+                                setCommentsById((prev) => ({ ...prev, [item.id]: val }));
+                              }}
+                              className="flex-1 py-2 px-3 text-xs border border-slate-300 focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 rounded-lg bg-white text-slate-900 placeholder:text-slate-500 font-medium shadow-2xs"
+                            />
 
-                          <div className="flex items-center space-x-2 shrink-0">
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              disabled={processingId === item.id}
-                              onClick={() => handleDecision(item.id, 'Approved')}
-                              className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-lg"
+                            <div className="flex flex-wrap items-center gap-2 shrink-0">
+                              <Button
+                                size="sm"
+                                variant="primary"
+                                disabled={processingId === item.id}
+                                onClick={() => handleDecision(item.id, 'Approved')}
+                                className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-lg"
+                              >
+                                {processingId === item.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
+                                )}
+                                Approve
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={processingId === item.id}
+                                onClick={() => handleDecision(item.id, 'Clarification Requested')}
+                                className="text-xs rounded-lg"
+                              >
+                                <HelpCircle className="w-3.5 h-3.5 mr-1" /> Clarify
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="danger"
+                                disabled={processingId === item.id}
+                                onClick={() => handleDecision(item.id, 'Rejected')}
+                                className="text-xs rounded-lg"
+                              >
+                                <XCircle className="w-3.5 h-3.5 mr-1" /> Reject
+                              </Button>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-end gap-2 bg-indigo-50/60 border border-indigo-200/80 rounded-lg px-3 py-2">
+                            <span className="text-[11px] font-bold text-indigo-950 flex items-center gap-1 mr-auto">
+                              <ArrowUpRight className="w-3.5 h-3.5 text-indigo-700" />
+                              Need Higher Sanction? Transfer to:
+                            </span>
+                            <select
+                              aria-label={`Transfer target for ${item.facultyName}`}
+                              value={transferTargetById[item.id] || 'principal'}
+                              onChange={(e) =>
+                                setTransferTargetById((prev) => ({
+                                  ...prev,
+                                  [item.id]: e.target.value as UserRole,
+                                }))
+                              }
+                              className="text-xs border border-indigo-300 rounded-lg px-2.5 py-1.5 bg-white text-slate-900 font-semibold"
                             >
-                              {processingId === item.id ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
-                              )}
-                              Approve
-                            </Button>
+                              <option value="principal">Principal</option>
+                              <option value="vice_chancellor">Vice Chancellor</option>
+                            </select>
                             <Button
                               size="sm"
                               variant="outline"
                               disabled={processingId === item.id}
-                              onClick={() => handleDecision(item.id, 'Clarification Requested')}
-                              className="text-xs rounded-lg"
+                              onClick={() => handleTransferHigher(item.id)}
+                              className="bg-indigo-700 hover:bg-indigo-800 text-white border-indigo-700 font-bold text-xs rounded-lg"
                             >
-                              <HelpCircle className="w-3.5 h-3.5 mr-1" /> Clarify
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="danger"
-                              disabled={processingId === item.id}
-                              onClick={() => handleDecision(item.id, 'Rejected')}
-                              className="text-xs rounded-lg"
-                            >
-                              <XCircle className="w-3.5 h-3.5 mr-1" /> Reject
+                              {processingId === item.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <ArrowUpRight className="w-3.5 h-3.5 mr-1" />
+                              )}
+                              Transfer Higher
                             </Button>
                           </div>
                         </div>

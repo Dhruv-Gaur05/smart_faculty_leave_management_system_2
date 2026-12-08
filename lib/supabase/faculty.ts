@@ -1,8 +1,11 @@
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
-import { Profile, LeaveTypeRow, LeaveApplication, LeaveApplicationStatus, Approval } from '@/types/database';
+import { Profile, LeaveTypeRow, LeaveApplication, LeaveApplicationStatus, Approval, UserRole } from '@/types/database';
+import { LeaveTransferEntry } from '@/types';
 
 export interface DetailedLeaveApplication extends LeaveApplication {
   leave_type?: LeaveTypeRow;
+  forwarded_to_role?: UserRole | null;
+  transfer_history?: LeaveTransferEntry[];
   approvals?: (Approval & {
     approver?: {
       name: string;
@@ -196,7 +199,27 @@ export async function getLeaveTypes(): Promise<LeaveTypeRow[]> {
  * Fetch all leave applications submitted by the logged-in faculty member ONLY.
  * Strictly enforces that no other faculty records are returned.
  */
-export async function getFacultyApplications(facultyId: string): Promise<DetailedLeaveApplication[]> {
+export async function getFacultyApplications(
+  facultyId: string,
+  accessToken?: string
+): Promise<DetailedLeaveApplication[]> {
+  if (accessToken) {
+    try {
+      const res = await fetch('/api/leaves/my', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { success?: boolean; applications?: DetailedLeaveApplication[] };
+        if (json.success && Array.isArray(json.applications)) {
+          return json.applications;
+        }
+      }
+    } catch (err) {
+      console.warn('API /api/leaves/my fetch warning:', err);
+    }
+  }
+
   const isLive = isSupabaseConfigured();
 
   if (isLive) {
@@ -267,8 +290,26 @@ export async function getFacultyApplications(facultyId: string): Promise<Detaile
  */
 export async function getFacultyApplicationById(
   applicationId: string,
-  facultyId: string
+  facultyId: string,
+  accessToken?: string
 ): Promise<DetailedLeaveApplication | null> {
+  if (accessToken) {
+    try {
+      const res = await fetch(`/api/leaves/my?id=${encodeURIComponent(applicationId)}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: 'no-store',
+      });
+      if (res.ok) {
+        const json = (await res.json()) as { success?: boolean; application?: DetailedLeaveApplication | null };
+        if (json.success && json.application) {
+          return json.application;
+        }
+      }
+    } catch (err) {
+      console.warn('API /api/leaves/my single fetch warning:', err);
+    }
+  }
+
   const isLive = isSupabaseConfigured();
 
   if (isLive) {
@@ -327,11 +368,13 @@ export async function getFacultyApplicationById(
 export async function submitLeaveApplication(params: {
   facultyId: string;
   leaveTypeId: string;
+  leaveTypeName?: string;
   fromDate: string;
   toDate: string;
   days: number;
   reason: string;
   contactDuringLeave?: string;
+  accessToken?: string;
 }): Promise<{ data: DetailedLeaveApplication | null; error: Error | null }> {
   // 1. Basic Parameter Validations
   if (!params.facultyId) {
@@ -359,7 +402,7 @@ export async function submitLeaveApplication(params: {
   // 2. Strict Quota Limit Verification against real-time balances
   try {
     const [existingApps, leaveTypes] = await Promise.all([
-      getFacultyApplications(params.facultyId),
+      getFacultyApplications(params.facultyId, params.accessToken),
       getLeaveTypes(),
     ]);
 
@@ -404,6 +447,43 @@ export async function submitLeaveApplication(params: {
     contact_during_leave: params.contactDuringLeave?.trim() || null,
     status: 'pending' as LeaveApplicationStatus,
   };
+
+  if (params.accessToken) {
+    try {
+      const apiRes = await fetch('/api/leaves/my', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.accessToken}`,
+        },
+        body: JSON.stringify({
+          leaveTypeId: params.leaveTypeId,
+          leaveTypeName: params.leaveTypeName,
+          fromDate: params.fromDate,
+          toDate: params.toDate,
+          days: params.days,
+          reason: params.reason.trim(),
+          contactDuringLeave: params.contactDuringLeave?.trim() || undefined,
+        }),
+      });
+      const apiJson = (await apiRes.json().catch(() => ({}))) as {
+        success?: boolean;
+        application?: DetailedLeaveApplication;
+        error?: string;
+      };
+      if (apiRes.ok && apiJson.success && apiJson.application) {
+        return { data: apiJson.application, error: null };
+      }
+      if (!apiRes.ok) {
+        return { data: null, error: new Error(apiJson.error || 'Failed to submit leave application.') };
+      }
+    } catch (err) {
+      return {
+        data: null,
+        error: err instanceof Error ? err : new Error('Failed to submit leave application.'),
+      };
+    }
+  }
 
   if (isLive) {
     try {

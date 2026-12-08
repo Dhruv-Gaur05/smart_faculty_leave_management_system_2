@@ -78,6 +78,10 @@ export function getQuickTestProfile(email: string): Profile | null {
   return QUICK_TEST_PROFILES[normalized] ?? null;
 }
 
+export function getQuickTestProfileByRole(role: UserRole): Profile | null {
+  return Object.values(QUICK_TEST_PROFILES).find((p) => p.role === role) ?? null;
+}
+
 function getSigningSecret(): string {
   const raw =
     process.env.SUPABASE_SERVICE_ROLE_KEY ||

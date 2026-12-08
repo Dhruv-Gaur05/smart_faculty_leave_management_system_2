@@ -34,7 +34,8 @@ import {
 } from 'lucide-react';
 
 export default function FacultyApplicationsPage() {
-  const { user, profile, role } = useAuth();
+  const { user, profile, role, session } = useAuth();
+  const accessToken = session?.access_token;
   const activeRole = role || 'faculty';
 
   const [applications, setApplications] = useState<DetailedLeaveApplication[]>([]);
@@ -61,7 +62,7 @@ export default function FacultyApplicationsPage() {
     try {
       const [prof, apps, types] = await Promise.all([
         getFacultyProfile(user.id),
-        getFacultyApplications(user.id),
+        getFacultyApplications(user.id, accessToken),
         getLeaveTypes(),
       ]);
 
@@ -77,7 +78,7 @@ export default function FacultyApplicationsPage() {
     } finally {
       setLoading(false);
     }
-  }, [user]);
+  }, [user, accessToken]);
 
   useEffect(() => {
     let isCancelled = false;
@@ -87,7 +88,7 @@ export default function FacultyApplicationsPage() {
       try {
         const [prof, apps, types] = await Promise.all([
           getFacultyProfile(user.id),
-          getFacultyApplications(user.id),
+          getFacultyApplications(user.id, accessToken),
           getLeaveTypes(),
         ]);
 
@@ -113,7 +114,7 @@ export default function FacultyApplicationsPage() {
     return () => {
       isCancelled = true;
     };
-  }, [user]);
+  }, [user, accessToken]);
 
   // Dynamically compute real-time leave balances for quota tracing
   const leaveBalances = useMemo(() => {
@@ -485,7 +486,13 @@ export default function FacultyApplicationsPage() {
                           {app.reason}
                         </td>
                         <td className="py-3 px-3.5">
-                          <Badge status={app.status} />
+                          <Badge
+                            status={
+                              app.status === 'pending'
+                                ? getPendingStatusLabelForApplicantRole(activeRole, app.forwarded_to_role)
+                                : app.status
+                            }
+                          />
                         </td>
                         <td className="py-3 px-3.5 text-slate-600 font-mono text-[11px]">
                           {app.submitted_at ? new Date(app.submitted_at).toLocaleDateString() : '—'}

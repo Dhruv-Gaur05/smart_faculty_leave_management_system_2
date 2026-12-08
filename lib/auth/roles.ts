@@ -101,31 +101,118 @@ export function getApproverTitleForApplicant(applicantRole?: UserRole | null): s
 }
 
 export function getPendingStatusLabelForApplicantRole(
-  applicantRole?: UserRole | null
+  applicantRole?: UserRole | null,
+  forwardedToRole?: UserRole | null
 ): 'Pending HOD' | 'Pending Principal' | 'Pending Vice Chancellor' {
-  switch (applicantRole) {
-    case 'hod':
-      return 'Pending Principal';
+  const targetRole = forwardedToRole || getApproverRoleForApplicant(applicantRole);
+  switch (targetRole) {
     case 'principal':
+      return 'Pending Principal';
+    case 'vice_chancellor':
+    case 'admin':
       return 'Pending Vice Chancellor';
-    case 'faculty':
+    case 'hod':
     default:
       return 'Pending HOD';
   }
+}
+
+export const ROLE_RANK: Record<UserRole, number> = {
+  faculty: 1,
+  hod: 2,
+  principal: 3,
+  vice_chancellor: 4,
+  admin: 5,
+};
+
+/**
+ * Returns valid higher-rank roles a reviewer may transfer/escalate a leave application to.
+ */
+export function getTransferTargetsForRole(reviewerRole: UserRole): UserRole[] {
+  switch (reviewerRole) {
+    case 'hod':
+      return ['principal', 'vice_chancellor'];
+    case 'principal':
+      return ['vice_chancellor'];
+    default:
+      return [];
+  }
+}
+
+/**
+ * Returns lower-rank reviewing tiers between applicant and final approver
+ * that should be notified when a higher rank approves an escalated leave.
+ */
+export function getLowerReviewerRolesBetween(
+  approverRole: UserRole,
+  applicantRole: UserRole
+): UserRole[] {
+  const approverRank = ROLE_RANK[approverRole] ?? 1;
+  const applicantRank = ROLE_RANK[applicantRole] ?? 1;
+  const tiers: UserRole[] = ['hod', 'principal', 'vice_chancellor'];
+  return tiers.filter((tier) => {
+    const tierRank = ROLE_RANK[tier];
+    return tierRank > applicantRank && tierRank < approverRank;
+  });
 }
 
 export function canReviewerActOnApplicant(
   reviewerRole: UserRole,
   reviewerDeptId: string | null | undefined,
   applicantRole: UserRole,
-  applicantDeptId: string | null | undefined
+  applicantDeptId: string | null | undefined,
+  forwardedToRole?: UserRole | null
 ): boolean {
   if (reviewerRole === 'admin') return true;
+
+  if (forwardedToRole) {
+    if (reviewerRole === forwardedToRole) {
+      if (reviewerRole === 'hod' && reviewerDeptId && applicantDeptId !== reviewerDeptId) {
+        return false;
+      }
+      return true;
+    }
+    return false;
+  }
+
   if (reviewerRole === 'vice_chancellor') return applicantRole === 'principal';
   if (reviewerRole === 'principal') return applicantRole === 'hod';
   if (reviewerRole === 'hod') {
     if (applicantRole !== 'faculty') return false;
     return !reviewerDeptId || applicantDeptId === reviewerDeptId;
+  }
+  return false;
+}
+
+/**
+ * Determines whether a reviewer can view an application in their queue
+ * (either directly assigned to them OR previously under their jurisdiction and forwarded higher).
+ */
+export function canReviewerViewLeave(
+  reviewerRole: UserRole,
+  reviewerDeptId: string | null | undefined,
+  applicantRole: UserRole,
+  applicantDeptId: string | null | undefined,
+  forwardedToRole?: UserRole | null,
+  transferRolesInvolved: UserRole[] = []
+): boolean {
+  if (reviewerRole === 'admin') return true;
+  if (canReviewerActOnApplicant(reviewerRole, reviewerDeptId, applicantRole, applicantDeptId, forwardedToRole)) {
+    return true;
+  }
+  if (transferRolesInvolved.includes(reviewerRole)) {
+    if (reviewerRole === 'hod' && reviewerDeptId && applicantDeptId !== reviewerDeptId) {
+      return false;
+    }
+    return true;
+  }
+  // HOD retains read-only visibility of department faculty applications even after transferring higher
+  if (reviewerRole === 'hod' && applicantRole === 'faculty') {
+    return !reviewerDeptId || applicantDeptId === reviewerDeptId;
+  }
+  // Principal retains read-only visibility of HOD applications even after transferring to VC
+  if (reviewerRole === 'principal' && applicantRole === 'hod') {
+    return true;
   }
   return false;
 }

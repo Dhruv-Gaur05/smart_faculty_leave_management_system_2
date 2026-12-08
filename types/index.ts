@@ -33,6 +33,16 @@ export interface User {
   joiningDate?: string;
 }
 
+export interface LeaveTransferEntry {
+  fromRole: UserRole;
+  toRole: UserRole;
+  byUserId: string;
+  byName: string;
+  byEmail: string;
+  remarks?: string;
+  transferredAt: string;
+}
+
 export interface LeaveRequest {
   id: string;
   facultyId: string;
@@ -51,6 +61,10 @@ export interface LeaveRequest {
   contactDuringLeave?: string;
   documentUrl?: string;
   clarificationResponse?: string;
+  applicantRole?: UserRole;
+  forwardedToRole?: UserRole | null;
+  canAct?: boolean;
+  transferHistory?: LeaveTransferEntry[];
   approvalsHistory?: Array<{
     action: string;
     remarks?: string | null;
