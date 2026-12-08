@@ -18,8 +18,11 @@ import {
   Calendar,
   Clock,
   PenTool,
-  FileSpreadsheet
+  FileSpreadsheet,
+  Award,
+  Crown
 } from 'lucide-react';
+import { ROLE_LABELS } from '@/lib/auth/roles';
 
 interface SidebarProps {
   role: UserRole;
@@ -46,14 +49,33 @@ export const Sidebar: React.FC<SidebarProps> = ({
   if (role === 'hod') {
     roleItems = [
       { name: 'HOD Overview', href: '/hod/dashboard', icon: PieChart },
-      { name: 'Pending Approvals', href: '/hod#approvals', icon: CheckSquare },
+      { name: 'Pending Faculty Approvals', href: '/hod#approvals', icon: CheckSquare },
+      { name: 'Apply for Leave (Principal)', href: '/faculty/apply-leave', icon: PlusSquare },
+      { name: 'My Leave Applications', href: '/faculty/applications', icon: Clock },
       { name: 'Department Faculty', href: '/hod#faculty', icon: Users },
       { name: 'Leave Reports & Export', href: '/hod#reports', icon: FileSpreadsheet },
+    ];
+  } else if (role === 'principal') {
+    roleItems = [
+      { name: 'Principal Overview', href: '/principal/dashboard', icon: Award },
+      { name: 'Pending HOD Approvals', href: '/principal#approvals', icon: CheckSquare },
+      { name: 'Apply for Leave (VC)', href: '/faculty/apply-leave', icon: PlusSquare },
+      { name: 'My Leave Applications', href: '/faculty/applications', icon: Clock },
+      { name: 'HOD Leadership Roster', href: '/principal#roster', icon: Users },
+      { name: 'Institutional Reports', href: '/principal#reports', icon: FileSpreadsheet },
+    ];
+  } else if (role === 'vice_chancellor') {
+    roleItems = [
+      { name: 'Vice Chancellor Overview', href: '/vice-chancellor/dashboard', icon: Crown },
+      { name: 'Principal Leave Queue', href: '/vice-chancellor#approvals', icon: CheckSquare },
+      { name: 'Principal Roster', href: '/vice-chancellor#roster', icon: Users },
+      { name: 'University Leave Reports', href: '/vice-chancellor#reports', icon: FileSpreadsheet },
     ];
   } else if (role === 'admin') {
     roleItems = [
       { name: 'System Overview', href: '/admin/dashboard', icon: Shield },
       { name: 'System Administrators', href: '/admin#administrators', icon: ShieldCheck },
+      { name: 'All-Tier Leave Supervision', href: '/admin#supervision', icon: CheckSquare },
       { name: 'Manage Departments', href: '/admin#departments', icon: Building2 },
       { name: 'Academic Calendar', href: '/admin#calendar', icon: Calendar },
       { name: 'Leave Reports & Export', href: '/admin#reports', icon: FileSpreadsheet },
@@ -74,8 +96,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="text-sm font-bold text-slate-900 mt-1 capitalize flex items-center gap-2 font-serif">
             {role === 'faculty' && <FileText className="w-4 h-4 text-blue-900" />}
             {role === 'hod' && <UserCheck className="w-4 h-4 text-blue-900" />}
+            {role === 'principal' && <Award className="w-4 h-4 text-blue-900" />}
+            {role === 'vice_chancellor' && <Crown className="w-4 h-4 text-blue-900" />}
             {role === 'admin' && <Shield className="w-4 h-4 text-blue-900" />}
-            <span>{role.toUpperCase()} PORTAL</span>
+            <span>{ROLE_LABELS[role] || role.toUpperCase()} PORTAL</span>
           </div>
           <div className="text-xs text-slate-900 font-bold truncate mt-2">
             {userName}

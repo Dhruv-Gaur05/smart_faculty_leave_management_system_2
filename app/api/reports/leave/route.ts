@@ -13,9 +13,14 @@ export async function GET(req: NextRequest) {
     if (!caller || authError) {
       return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
     }
-    if (caller.profile.role !== 'admin' && caller.profile.role !== 'hod') {
+    if (
+      caller.profile.role !== 'admin' &&
+      caller.profile.role !== 'vice_chancellor' &&
+      caller.profile.role !== 'principal' &&
+      caller.profile.role !== 'hod'
+    ) {
       return NextResponse.json(
-        { success: false, error: 'Forbidden: Only Administrators and HODs can access institutional leave reports.' },
+        { success: false, error: 'Forbidden: Only Administrators, Vice Chancellor, Principal, and HODs can access institutional leave reports.' },
         { status: 403 }
       );
     }

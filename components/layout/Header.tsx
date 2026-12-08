@@ -16,8 +16,11 @@ import {
   LogIn,
   LogOut,
   User,
-  PenTool
+  PenTool,
+  Award,
+  Crown
 } from 'lucide-react';
+import { getDashboardPathForRole, ROLE_LABELS } from '@/lib/auth/roles';
 
 export const Header: React.FC = () => {
   const pathname = usePathname();
@@ -26,23 +29,13 @@ export const Header: React.FC = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
 
-  const getDashboardPath = () => {
-    switch (role) {
-      case 'hod':
-        return '/hod/dashboard';
-      case 'admin':
-        return '/admin/dashboard';
-      case 'faculty':
-      default:
-        return '/faculty/dashboard';
-    }
-  };
-
   const allPortalLinks = [
-    { name: 'Portal Home', href: '/', icon: GraduationCap, roles: null },
-    { name: 'Faculty Portal', href: '/faculty/dashboard', icon: LayoutDashboard, roles: ['faculty'] },
-    { name: 'HOD Portal', href: '/hod/dashboard', icon: UserCheck, roles: ['hod'] },
-    { name: 'Admin Portal', href: '/admin/dashboard', icon: ShieldCheck, roles: ['admin'] },
+    { name: 'Home', href: '/', icon: GraduationCap, roles: null },
+    { name: 'Faculty', href: '/faculty/dashboard', icon: LayoutDashboard, roles: ['faculty'] },
+    { name: 'HOD', href: '/hod/dashboard', icon: UserCheck, roles: ['hod'] },
+    { name: 'Principal', href: '/principal/dashboard', icon: Award, roles: ['principal'] },
+    { name: 'VC', href: '/vice-chancellor/dashboard', icon: Crown, roles: ['vice_chancellor'] },
+    { name: 'Admin', href: '/admin/dashboard', icon: ShieldCheck, roles: ['admin'] },
   ];
 
   // When authenticated, scope navigation to the user's authorized portal (avoid confusing inaccessible links)
@@ -69,10 +62,10 @@ export const Header: React.FC = () => {
             <span className="bg-slate-800/80 px-2 py-0.5 rounded text-slate-300 border border-slate-700/50 whitespace-nowrap">
               Academic Session 2026 – 2027
             </span>
-            {user && !loading && profile && (
+            {user && !loading && profile && role && (
               <span className="text-emerald-400 font-mono font-medium flex items-center gap-1.5 bg-emerald-950/50 px-2 py-0.5 rounded border border-emerald-800/40 text-xs whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                {profile.name} ({role?.toUpperCase()})
+                {profile.name} ({ROLE_LABELS[role] || role.toUpperCase()})
               </span>
             )}
           </div>
@@ -130,7 +123,7 @@ export const Header: React.FC = () => {
           {user ? (
             <div className="flex items-center space-x-2 pl-2.5 border-l border-slate-800">
               <Link
-                href={getDashboardPath()}
+                href={getDashboardPathForRole(role)}
                 className="flex items-center space-x-2 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700/80 rounded-lg text-xs font-medium text-white transition-colors whitespace-nowrap"
               >
                 <User className="w-3.5 h-3.5 text-blue-400 shrink-0" />
@@ -139,7 +132,7 @@ export const Header: React.FC = () => {
                 </span>
                 {role && (
                   <span className="text-[10px] uppercase font-bold bg-amber-500/20 border border-amber-500/40 text-amber-300 px-1.5 py-0.5 rounded ml-1 font-mono">
-                    {role}
+                    {ROLE_LABELS[role] || role}
                   </span>
                 )}
               </Link>

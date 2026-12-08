@@ -1,5 +1,6 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { Profile } from '@/types/database';
+import { TEST_TOKEN_PREFIX, verifyTestSessionToken } from '@/lib/security/testSession';
 
 function getCleanSupabaseUrl(): string {
   const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -72,6 +73,24 @@ export async function verifyRequestCaller(
       caller: null,
       error: 'Empty authentication token.',
       status: 401,
+    };
+  }
+
+  // Temporary Quick-Test signed session verification (while testing mode is active)
+  if (accessToken.startsWith(TEST_TOKEN_PREFIX)) {
+    const testCaller = verifyTestSessionToken(accessToken);
+    if (!testCaller) {
+      return {
+        caller: null,
+        error: 'Invalid or expired Quick-Test authentication token.',
+        status: 401,
+      };
+    }
+
+    return {
+      caller: testCaller,
+      error: null,
+      status: 200,
     };
   }
 

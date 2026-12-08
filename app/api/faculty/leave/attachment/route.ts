@@ -170,17 +170,32 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'No supporting document attached to this leave.' }, { status: 404 });
     }
 
-    // Strict IDOR / RBAC authorization check
+    // Strict IDOR / RBAC authorization check across hierarchy tiers
     let authorized = record.facultyId === caller.userId || caller.profile.role === 'admin';
-    if (!authorized && caller.profile.role === 'hod' && isServiceRoleConfigured()) {
+    if (
+      !authorized &&
+      ['hod', 'principal', 'vice_chancellor'].includes(caller.profile.role) &&
+      isServiceRoleConfigured()
+    ) {
       const client = getSupabaseAdminClient();
       const { data: facProfile } = await client
         .from('profiles')
-        .select('department_id')
+        .select('role, department_id')
         .eq('id', record.facultyId)
         .maybeSingle();
-      if (facProfile && caller.profile.department_id && facProfile.department_id === caller.profile.department_id) {
-        authorized = true;
+      if (facProfile) {
+        if (caller.profile.role === 'vice_chancellor' && facProfile.role === 'principal') {
+          authorized = true;
+        } else if (caller.profile.role === 'principal' && facProfile.role === 'hod') {
+          authorized = true;
+        } else if (
+          caller.profile.role === 'hod' &&
+          facProfile.role === 'faculty' &&
+          caller.profile.department_id &&
+          facProfile.department_id === caller.profile.department_id
+        ) {
+          authorized = true;
+        }
       }
     }
 

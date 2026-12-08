@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS profiles (
     email TEXT NOT NULL UNIQUE,
     department_id UUID REFERENCES departments(id) ON DELETE SET NULL,
     designation TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('faculty', 'hod', 'admin')),
+    role TEXT NOT NULL CHECK (role IN ('faculty', 'hod', 'principal', 'vice_chancellor', 'admin')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT timezone('utc'::text, now())
 );
 
@@ -195,7 +195,7 @@ ON profiles FOR SELECT
 TO authenticated
 USING (
     id = auth.uid()
-    OR get_current_user_role() = 'admin'
+    OR get_current_user_role() IN ('admin', 'principal', 'vice_chancellor')
     OR (
         get_current_user_role() = 'hod'
         AND department_id = get_current_user_department()
@@ -226,9 +226,17 @@ USING (
     faculty_id = auth.uid() 
     OR get_current_user_role() = 'admin'
     OR (
+        get_current_user_role() = 'vice_chancellor'
+        AND faculty_id IN (SELECT id FROM profiles WHERE role = 'principal')
+    )
+    OR (
+        get_current_user_role() = 'principal'
+        AND faculty_id IN (SELECT id FROM profiles WHERE role = 'hod')
+    )
+    OR (
         get_current_user_role() = 'hod' 
         AND faculty_id IN (
-            SELECT id FROM profiles WHERE department_id = get_current_user_department()
+            SELECT id FROM profiles WHERE role = 'faculty' AND department_id = get_current_user_department()
         )
     )
 );
@@ -244,18 +252,26 @@ CREATE POLICY "Allow updating leave applications"
 ON leave_applications FOR UPDATE
 TO authenticated
 USING (
-    (faculty_id = auth.uid() AND status = 'pending')
+    (faculty_id = auth.uid() AND status IN ('pending', 'clarification'))
     OR get_current_user_role() = 'admin'
+    OR (
+        get_current_user_role() = 'vice_chancellor'
+        AND faculty_id IN (SELECT id FROM profiles WHERE role = 'principal')
+    )
+    OR (
+        get_current_user_role() = 'principal'
+        AND faculty_id IN (SELECT id FROM profiles WHERE role = 'hod')
+    )
     OR (
         get_current_user_role() = 'hod' 
         AND faculty_id IN (
-            SELECT id FROM profiles WHERE department_id = get_current_user_department()
+            SELECT id FROM profiles WHERE role = 'faculty' AND department_id = get_current_user_department()
         )
     )
 )
 WITH CHECK (
-    (faculty_id = auth.uid() AND status = 'pending')
-    OR get_current_user_role() IN ('hod', 'admin')
+    (faculty_id = auth.uid() AND status IN ('pending', 'clarification'))
+    OR get_current_user_role() IN ('hod', 'principal', 'vice_chancellor', 'admin')
 );
 
 -- ------------------------------------------------------------------------------
@@ -267,7 +283,7 @@ ON approvals FOR SELECT
 TO authenticated
 USING (
     leave_id IN (SELECT id FROM leave_applications WHERE faculty_id = auth.uid())
-    OR get_current_user_role() IN ('hod', 'admin')
+    OR get_current_user_role() IN ('hod', 'principal', 'vice_chancellor', 'admin')
 );
 
 DROP POLICY IF EXISTS "Allow HOD and Admin to insert approvals" ON approvals;
@@ -276,5 +292,5 @@ ON approvals FOR INSERT
 TO authenticated
 WITH CHECK (
     approver_id = auth.uid() 
-    AND get_current_user_role() IN ('hod', 'admin')
+    AND get_current_user_role() IN ('hod', 'principal', 'vice_chancellor', 'admin')
 );

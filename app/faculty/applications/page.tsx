@@ -18,6 +18,7 @@ import {
 import { LeaveTypeRow } from '@/types/database';
 import { LeaveSanctionOrderModal } from '@/components/leave/LeaveSanctionOrderModal';
 import { PrintablePassSlipModal } from '@/components/leave/PrintablePassSlipModal';
+import { getPendingStatusLabelForApplicantRole } from '@/lib/auth/roles';
 import {
   FileText,
   PlusSquare,
@@ -33,7 +34,8 @@ import {
 } from 'lucide-react';
 
 export default function FacultyApplicationsPage() {
-  const { user, profile } = useAuth();
+  const { user, profile, role } = useAuth();
+  const activeRole = role || 'faculty';
 
   const [applications, setApplications] = useState<DetailedLeaveApplication[]>([]);
   const [leaveTypes, setLeaveTypes] = useState<LeaveTypeRow[]>([]);
@@ -160,16 +162,16 @@ export default function FacultyApplicationsPage() {
   const facultyDesignation = profile?.designation || 'Assistant Professor';
 
   return (
-    <ProtectedRoute allowedRoles={['faculty']}>
+    <ProtectedRoute allowedRoles={['faculty', 'hod', 'principal']}>
       <div className="flex flex-col md:flex-row gap-6">
         <Sidebar
-          role="faculty"
+          role={activeRole}
           userName={facultyDisplayName}
           department={departmentName}
           designation={facultyDesignation}
         />
 
-        <div className="flex-1 space-y-6">
+        <div className="flex-1 min-w-0 space-y-6">
           {/* Header Banner */}
           <div className="bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 text-white p-6 rounded-2xl border-l-8 border-amber-500 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
             <div>
@@ -180,18 +182,15 @@ export default function FacultyApplicationsPage() {
                 My Leave Applications
               </h1>
               <p className="text-xs text-blue-200/90 mt-0.5 font-medium">
-                Complete historical record of submitted leave applications and departmental review audit trail
+                Complete historical record of submitted leave applications and hierarchical review audit trail
               </p>
             </div>
             <div>
-              <Link href="/faculty/apply-leave">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold uppercase tracking-wider text-xs px-4 py-2.5 rounded-lg shadow-sm"
-                >
-                  <PlusSquare className="w-4 h-4 mr-1.5" /> Apply for Leave
-                </Button>
+              <Link
+                href="/faculty/apply-leave"
+                className="inline-flex items-center justify-center bg-emerald-700 hover:bg-emerald-800 text-white font-bold uppercase tracking-wider text-xs px-4 py-2.5 rounded-lg shadow-sm"
+              >
+                <PlusSquare className="w-4 h-4 mr-1.5" /> Apply for Leave
               </Link>
             </div>
           </div>
@@ -242,7 +241,7 @@ export default function FacultyApplicationsPage() {
                 }`}
             >
               <span className={`text-[10px] uppercase font-bold tracking-wider block ${statusFilter === 'pending' ? 'text-amber-100' : 'text-amber-800 font-bold'}`}>
-                Pending HOD
+                {getPendingStatusLabelForApplicantRole(activeRole)}
               </span>
               <span className="text-2xl font-bold mt-1 block">{loading ? '—' : pendingCount}</span>
             </button>

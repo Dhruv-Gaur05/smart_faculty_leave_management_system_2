@@ -18,10 +18,20 @@ export const Badge: React.FC<BadgeProps> = ({ status, className = '' }) => {
     badgeStyles = 'bg-emerald-100/80 text-emerald-950 border-emerald-400';
     dotColor = 'bg-emerald-600';
     displayLabel = 'Approved';
-  } else if (normalized === 'pending' || normalized === 'pending hod') {
+  } else if (
+    normalized === 'pending' ||
+    normalized === 'pending hod' ||
+    normalized === 'pending principal' ||
+    normalized === 'pending vice chancellor'
+  ) {
     badgeStyles = 'bg-amber-100/90 text-amber-950 border-amber-400';
     dotColor = 'bg-amber-600 animate-pulse';
-    displayLabel = 'Pending HOD';
+    displayLabel =
+      normalized === 'pending principal'
+        ? 'Pending Principal'
+        : normalized === 'pending vice chancellor'
+        ? 'Pending Vice Chancellor'
+        : 'Pending HOD';
   } else if (normalized === 'rejected') {
     badgeStyles = 'bg-rose-100/90 text-rose-950 border-rose-400';
     dotColor = 'bg-rose-600';

@@ -29,7 +29,7 @@ export interface CreateStaffAccountPayload {
   password: string;
   employeeId: string;
   designation: string;
-  role: 'admin' | 'hod' | 'faculty';
+  role: UserRole;
   departmentId?: string | null;
 }
 

@@ -38,7 +38,8 @@ import {
 export default function FacultyApplicationDetailsPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
-  const { user, profile, session } = useAuth();
+  const { user, profile, role, session } = useAuth();
+  const activeRole = role || 'faculty';
 
   const applicationId = params?.id ? decodeURIComponent(params.id) : '';
 
@@ -175,10 +176,10 @@ export default function FacultyApplicationDetailsPage() {
     latestHodRemark || 'Please provide additional clarification on your leave request.';
 
   return (
-    <ProtectedRoute allowedRoles={['faculty']}>
+    <ProtectedRoute allowedRoles={['faculty', 'hod', 'principal']}>
       <div className="flex flex-col md:flex-row gap-6">
         <Sidebar
-          role="faculty"
+          role={activeRole}
           userName={facultyDisplayName}
           department={departmentName}
           designation={facultyDesignation}

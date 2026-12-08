@@ -8,7 +8,10 @@ import { Modal } from '@/components/ui/Modal';
 import { CreateStaffModal } from '@/components/users/CreateStaffModal';
 import { AcademicCalendarManager } from '@/components/admin/AcademicCalendarManager';
 import { LeaveReportManager } from '@/components/reports/LeaveReportManager';
+import { AdminLeaveSupervisionCard } from '@/components/admin/AdminLeaveSupervisionCard';
 import { DepartmentSummary } from '@/types';
+import { UserRole } from '@/types/database';
+import { ROLE_LABELS } from '@/lib/auth/roles';
 import {
   Building2,
   Users,
@@ -77,7 +80,7 @@ export default function AdminPortalPage() {
   // Filters
   const [deptSearchTerm, setDeptSearchTerm] = useState('');
   const [staffSearchTerm, setStaffSearchTerm] = useState('');
-  const [staffRoleFilter, setStaffRoleFilter] = useState<'all' | 'admin' | 'hod' | 'faculty'>('all');
+  const [staffRoleFilter, setStaffRoleFilter] = useState<'all' | UserRole>('all');
   const [staffDeptFilter, setStaffDeptFilter] = useState<string>('all');
 
   // Modals & Feedback
@@ -87,7 +90,7 @@ export default function AdminPortalPage() {
   const [deptFormError, setDeptFormError] = useState<string | null>(null);
 
   const [isAddStaffOpen, setIsAddStaffOpen] = useState(false);
-  const [staffModalDefaultRole, setStaffModalDefaultRole] = useState<'admin' | 'hod' | 'faculty'>('admin');
+  const [staffModalDefaultRole, setStaffModalDefaultRole] = useState<UserRole>('admin');
   const [staffModalDefaultDeptId, setStaffModalDefaultDeptId] = useState<string | undefined>(undefined);
   const [feedbackBanner, setFeedbackBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -407,6 +410,8 @@ export default function AdminPortalPage() {
   }, [staffMembers, staffRoleFilter, staffDeptFilter, staffSearchTerm]);
 
   const adminCount = staffMembers.filter((m) => m.role === 'admin').length || administrators.length || 1;
+  const vcCount = staffMembers.filter((m) => m.role === 'vice_chancellor').length;
+  const principalCount = staffMembers.filter((m) => m.role === 'principal').length;
   const hodCount = staffMembers.filter((m) => m.role === 'hod').length;
   const facultyCount = staffMembers.filter((m) => m.role === 'faculty').length;
 
@@ -692,6 +697,11 @@ export default function AdminPortalPage() {
             </Card>
           </div>
 
+          {/* University-Wide Executive Leave Supervision */}
+          <div id="supervision">
+            <AdminLeaveSupervisionCard />
+          </div>
+
           {/* University Departments Directory */}
           <div id="departments">
             <Card
@@ -896,6 +906,28 @@ export default function AdminPortalPage() {
                     </button>
                     <button
                       type="button"
+                      onClick={() => setStaffRoleFilter('vice_chancellor')}
+                      className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
+                        staffRoleFilter === 'vice_chancellor'
+                          ? 'bg-purple-900 text-white border-purple-900 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      Vice Chancellors ({vcCount})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStaffRoleFilter('principal')}
+                      className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
+                        staffRoleFilter === 'principal'
+                          ? 'bg-amber-800 text-white border-amber-800 shadow-xs'
+                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      Principals ({principalCount})
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setStaffRoleFilter('hod')}
                       className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer ${
                         staffRoleFilter === 'hod'
@@ -984,13 +1016,17 @@ export default function AdminPortalPage() {
                                 className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold uppercase rounded-full border whitespace-nowrap ${
                                   member.role === 'admin'
                                     ? 'bg-blue-950 text-amber-300 border-amber-400/50 shadow-2xs'
+                                    : member.role === 'vice_chancellor'
+                                    ? 'bg-purple-100/90 text-purple-950 border-purple-400'
+                                    : member.role === 'principal'
+                                    ? 'bg-amber-100/90 text-amber-950 border-amber-400'
                                     : member.role === 'hod'
                                     ? 'bg-indigo-100/90 text-indigo-950 border-indigo-400'
                                     : 'bg-emerald-100/90 text-emerald-950 border-emerald-400'
                                 }`}
                               >
                                 {member.role === 'admin' && <Shield className="w-2.5 h-2.5 text-amber-300" />}
-                                {member.role === 'admin' ? 'SYSTEM ADMIN' : member.role.toUpperCase()}
+                                {member.role === 'admin' ? 'SYSTEM ADMIN' : ROLE_LABELS[member.role] || member.role.toUpperCase()}
                               </span>
                             </td>
                             <td className="py-3 px-3.5 text-slate-800 font-medium">

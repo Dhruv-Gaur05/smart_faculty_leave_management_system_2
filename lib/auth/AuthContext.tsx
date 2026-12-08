@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { User, Session, AuthError } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase/client';
 import { Profile, UserRole } from '@/types/database';
+import { ROLE_DEFAULT_DESIGNATION } from '@/lib/auth/roles';
 
 // Standard university test accounts for development preview
 const DEMO_USERS: Record<string, { profile: Profile; role: UserRole }> = {
@@ -33,6 +34,32 @@ const DEMO_USERS: Record<string, { profile: Profile; role: UserRole }> = {
       created_at: new Date().toISOString(),
     },
   },
+  'principal@university.edu': {
+    role: 'principal',
+    profile: {
+      id: 'demo-principal-001',
+      employee_id: 'PRN-2026-001',
+      name: 'Prof. Mahesh Chandra',
+      email: 'principal@university.edu',
+      department_id: null,
+      designation: 'Principal',
+      role: 'principal',
+      created_at: new Date().toISOString(),
+    },
+  },
+  'vc@university.edu': {
+    role: 'vice_chancellor',
+    profile: {
+      id: 'demo-vc-001',
+      employee_id: 'VC-2026-001',
+      name: 'Prof. Arvind Bhatnagar',
+      email: 'vc@university.edu',
+      department_id: null,
+      designation: 'Vice Chancellor',
+      role: 'vice_chancellor',
+      created_at: new Date().toISOString(),
+    },
+  },
   'admin@university.edu': {
     role: 'admin',
     profile: {
@@ -49,6 +76,28 @@ const DEMO_USERS: Record<string, { profile: Profile; role: UserRole }> = {
 };
 
 const DEMO_SESSION_KEY = 'university_portal_demo_user';
+const QUICK_TEST_SESSION_KEY = 'btu_quick_test_session';
+
+interface StoredQuickTestSession {
+  access_token: string;
+  user: User;
+  profile: Profile;
+}
+
+function getStoredQuickTestSession(): StoredQuickTestSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(QUICK_TEST_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoredQuickTestSession;
+    if (!parsed?.access_token || !parsed?.profile?.role || !parsed?.user?.id) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 interface AuthContextType {
   user: User | null;
@@ -137,16 +186,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   name: (initialSession.user.user_metadata.name as string) || initialSession.user.email?.split('@')[0] || 'Academic Staff',
                   email: initialSession.user.email || '',
                   department_id: null,
-                  designation: initialSession.user.user_metadata.designation || (metaRole === 'hod' ? 'Head of Department' : metaRole === 'admin' ? 'System Administrator' : 'Assistant Professor'),
+                  designation: initialSession.user.user_metadata.designation || ROLE_DEFAULT_DESIGNATION[metaRole] || 'Assistant Professor',
                   role: metaRole,
                   created_at: new Date().toISOString(),
                 });
               }
             }
           } else {
-            setSession(null);
-            setUser(null);
-            setProfile(null);
+            const quickSession = getStoredQuickTestSession();
+            if (quickSession) {
+              setSession({
+                access_token: quickSession.access_token,
+                user: quickSession.user,
+              } as Session);
+              setUser(quickSession.user);
+              setProfile(quickSession.profile);
+            } else {
+              setSession(null);
+              setUser(null);
+              setProfile(null);
+            }
           }
         } else {
           // Demo / Offline Mode: Check localStorage for existing demo session
@@ -178,8 +237,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Attach listener if using live Supabase
     if (isLiveSupabase) {
       const { data: { subscription } } = supabase.auth.onAuthStateChange(
-        async (event, currentSession) => {
+        async (_event, currentSession) => {
           if (!isMounted) return;
+
+          if (!currentSession?.user) {
+            const quickSession = getStoredQuickTestSession();
+            if (quickSession) {
+              setSession({
+                access_token: quickSession.access_token,
+                user: quickSession.user,
+              } as Session);
+              setUser(quickSession.user);
+              setProfile(quickSession.profile);
+              setLoading(false);
+              return;
+            }
+          }
 
           setSession(currentSession);
           setUser(currentSession?.user ?? null);
@@ -197,7 +270,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                   name: (currentSession.user.user_metadata.name as string) || currentSession.user.email?.split('@')[0] || 'Academic Staff',
                   email: currentSession.user.email || '',
                   department_id: null,
-                  designation: currentSession.user.user_metadata.designation || (metaRole === 'hod' ? 'Head of Department' : metaRole === 'admin' ? 'System Administrator' : 'Assistant Professor'),
+                  designation: currentSession.user.user_metadata.designation || ROLE_DEFAULT_DESIGNATION[metaRole] || 'Assistant Professor',
                   role: metaRole,
                   created_at: new Date().toISOString(),
                 });
@@ -238,8 +311,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
 
         if (error) {
+          if (DEMO_USERS[trimmedEmail]) {
+            try {
+              const testRes = await fetch('/api/auth/test-login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ email: trimmedEmail, password }),
+              });
+
+              if (testRes.ok) {
+                const payload = (await testRes.json()) as StoredQuickTestSession;
+                if (typeof window !== 'undefined') {
+                  localStorage.setItem(
+                    QUICK_TEST_SESSION_KEY,
+                    JSON.stringify({
+                      access_token: payload.access_token,
+                      user: payload.user,
+                      profile: payload.profile,
+                    })
+                  );
+                }
+                setSession({
+                  access_token: payload.access_token,
+                  user: payload.user,
+                } as Session);
+                setUser(payload.user);
+                setProfile(payload.profile);
+                setLoading(false);
+                return { error: null, role: payload.profile.role };
+              }
+            } catch (fallbackErr) {
+              console.warn('Quick-Test auth fallback failed:', fallbackErr);
+            }
+          }
           setLoading(false);
           return { error, role: null };
+        }
+
+        if (typeof window !== 'undefined') {
+          localStorage.removeItem(QUICK_TEST_SESSION_KEY);
         }
 
         if (data.user) {
@@ -264,7 +374,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               name: (data.user.user_metadata.name as string) || data.user.email?.split('@')[0] || 'Academic Staff',
               email: data.user.email || '',
               department_id: null,
-              designation: data.user.user_metadata.designation || (metaRole === 'hod' ? 'Head of Department' : metaRole === 'admin' ? 'System Administrator' : 'Assistant Professor'),
+              designation: data.user.user_metadata.designation || ROLE_DEFAULT_DESIGNATION[metaRole] || 'Assistant Professor',
               role: metaRole,
               created_at: new Date().toISOString(),
             };
@@ -301,7 +411,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!demoUser) {
       setLoading(false);
       return {
-        error: new Error('Invalid institutional email or password. Use test accounts: faculty@university.edu, hod@university.edu, or admin@university.edu (password: any).'),
+        error: new Error('Invalid institutional email or password. Use test accounts: faculty, hod, principal, vc, or admin @university.edu.'),
         role: null,
       };
     }
@@ -346,6 +456,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } finally {
       if (typeof window !== 'undefined') {
         localStorage.removeItem(DEMO_SESSION_KEY);
+        localStorage.removeItem(QUICK_TEST_SESSION_KEY);
       }
       setUser(null);
       setSession(null);
@@ -357,6 +468,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // Refresh profile manually
   const refreshProfile = async () => {
     if (user && isLiveSupabase) {
+      const quickSession = getStoredQuickTestSession();
+      if (quickSession && quickSession.user.id === user.id && quickSession.profile.id.startsWith('demo-')) {
+        return;
+      }
       const userProfile = await fetchUserProfile(user.id, user.email);
       if (userProfile) setProfile(userProfile);
     }

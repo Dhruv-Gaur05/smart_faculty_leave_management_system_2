@@ -9,7 +9,9 @@ import {
   FileSpreadsheet,
   Printer,
   PenTool,
-  Calendar
+  Calendar,
+  Award,
+  Crown
 } from 'lucide-react';
 
 export default function HomePage() {
@@ -51,7 +53,7 @@ export default function HomePage() {
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-5">
           {/* Faculty Card */}
           <Card className="hover:border-blue-500 transition-all duration-200 hover:shadow-lg flex flex-col justify-between h-full">
             <div className="space-y-4 flex flex-col justify-between h-full">
@@ -60,11 +62,11 @@ export default function HomePage() {
                   <FileText className="w-6 h-6" />
                 </div>
                 <span className="text-[11px] font-bold text-blue-900 uppercase tracking-widest block">
-                  Academic Teaching Staff
+                  Tier 1 • Teaching Staff
                 </span>
                 <h3 className="text-base font-bold text-slate-900 font-serif mt-0.5">Faculty Portal</h3>
                 <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
-                  Apply for Casual, Earned, Medical, or Duty Leave. Track real-time application decisions, upload documents, monitor quotas, and print approved gate passes.
+                  Apply for CL, EL, ML, DL, or SCL leaves, attach proof, and track HOD approvals &amp; gate passes.
                 </p>
               </div>
               <div className="pt-3 border-t border-slate-100 mt-auto">
@@ -72,7 +74,7 @@ export default function HomePage() {
                   href="/faculty/dashboard"
                   className="inline-flex items-center justify-center w-full text-xs py-2.5 px-4 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-bold shadow-xs hover:shadow transition-all"
                 >
-                  <span>Enter Faculty Portal</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                  <span>Enter Faculty</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
                 </Link>
               </div>
             </div>
@@ -86,11 +88,11 @@ export default function HomePage() {
                   <CheckSquare className="w-6 h-6" />
                 </div>
                 <span className="text-[11px] font-bold text-amber-900 uppercase tracking-widest block">
-                  Department Leadership
+                  Tier 2 • Department Head
                 </span>
-                <h3 className="text-base font-bold text-slate-900 font-serif mt-0.5">HOD Review Portal</h3>
+                <h3 className="text-base font-bold text-slate-900 font-serif mt-0.5">HOD Portal</h3>
                 <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
-                  Evaluate department faculty requests, assess class schedules, sanction leaves, provide written institutional feedback, and onboard department educators.
+                  Review department faculty leave requests and submit personal HOD leaves to the Principal.
                 </p>
               </div>
               <div className="pt-3 border-t border-slate-100 mt-auto">
@@ -98,7 +100,59 @@ export default function HomePage() {
                   href="/hod/dashboard"
                   className="inline-flex items-center justify-center w-full text-xs py-2.5 px-4 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-bold shadow-xs hover:shadow transition-all"
                 >
-                  <span>Enter HOD Portal</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                  <span>Enter HOD</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                </Link>
+              </div>
+            </div>
+          </Card>
+
+          {/* Principal Card */}
+          <Card className="hover:border-emerald-500 transition-all duration-200 hover:shadow-lg flex flex-col justify-between h-full">
+            <div className="space-y-4 flex flex-col justify-between h-full">
+              <div>
+                <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-800 shadow-2xs mb-4">
+                  <Award className="w-6 h-6" />
+                </div>
+                <span className="text-[11px] font-bold text-emerald-900 uppercase tracking-widest block">
+                  Tier 3 • Institution Head
+                </span>
+                <h3 className="text-base font-bold text-slate-900 font-serif mt-0.5">Principal Portal</h3>
+                <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
+                  Sanction leave requests from HODs and apply for Principal leave routed to the Vice Chancellor.
+                </p>
+              </div>
+              <div className="pt-3 border-t border-slate-100 mt-auto">
+                <Link
+                  href="/principal/dashboard"
+                  className="inline-flex items-center justify-center w-full text-xs py-2.5 px-4 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-bold shadow-xs hover:shadow transition-all"
+                >
+                  <span>Enter Principal</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                </Link>
+              </div>
+            </div>
+          </Card>
+
+          {/* Vice Chancellor Card */}
+          <Card className="hover:border-purple-500 transition-all duration-200 hover:shadow-lg flex flex-col justify-between h-full">
+            <div className="space-y-4 flex flex-col justify-between h-full">
+              <div>
+                <div className="w-12 h-12 rounded-xl bg-purple-50 border border-purple-200 flex items-center justify-center text-purple-900 shadow-2xs mb-4">
+                  <Crown className="w-6 h-6" />
+                </div>
+                <span className="text-[11px] font-bold text-purple-900 uppercase tracking-widest block">
+                  Tier 4 • University Chief
+                </span>
+                <h3 className="text-base font-bold text-slate-900 font-serif mt-0.5">Vice Chancellor</h3>
+                <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
+                  Evaluate and sanction leave requests submitted by Principals and monitor university reports.
+                </p>
+              </div>
+              <div className="pt-3 border-t border-slate-100 mt-auto">
+                <Link
+                  href="/vice-chancellor/dashboard"
+                  className="inline-flex items-center justify-center w-full text-xs py-2.5 px-4 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-bold shadow-xs hover:shadow transition-all"
+                >
+                  <span>Enter VC Portal</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
                 </Link>
               </div>
             </div>
@@ -112,11 +166,11 @@ export default function HomePage() {
                   <ShieldCheck className="w-6 h-6" />
                 </div>
                 <span className="text-[11px] font-bold text-indigo-900 uppercase tracking-widest block">
-                  Executive Governance
+                  Supreme Governance
                 </span>
-                <h3 className="text-base font-bold text-slate-900 font-serif mt-0.5">Admin Management</h3>
+                <h3 className="text-base font-bold text-slate-900 font-serif mt-0.5">Admin Control</h3>
                 <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
-                  Configure university departments, appoint Heads of Department, govern institutional faculty rosters, and supervise registry audits and reports.
+                  Above all tiers: manage departments, onboard Principal/VC/HOD/Faculty, and oversee all leaves.
                 </p>
               </div>
               <div className="pt-3 border-t border-slate-100 mt-auto">
@@ -124,7 +178,7 @@ export default function HomePage() {
                   href="/admin/dashboard"
                   className="inline-flex items-center justify-center w-full text-xs py-2.5 px-4 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-bold shadow-xs hover:shadow transition-all"
                 >
-                  <span>Enter Admin Portal</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+                  <span>Enter Admin</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
                 </Link>
               </div>
             </div>

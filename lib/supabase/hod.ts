@@ -115,6 +115,7 @@ export async function getHodDepartmentApplications(departmentId?: string | null)
           name,
           employee_id,
           designation,
+          role,
           department_id,
           departments:department_id ( department_name )
         ),
@@ -129,12 +130,11 @@ export async function getHodDepartmentApplications(departmentId?: string | null)
 
     if (!data) return [];
 
-    const scopedRows = departmentId
-      ? data.filter((item) => {
-        const prof = item.profiles as unknown as { department_id?: string | null } | null;
-        return prof?.department_id === departmentId;
-      })
-      : data;
+    const scopedRows = data.filter((item) => {
+      const prof = item.profiles as unknown as { role?: string | null; department_id?: string | null } | null;
+      if (prof?.role && prof.role !== 'faculty') return false;
+      return departmentId ? prof?.department_id === departmentId : true;
+    });
 
     return scopedRows.map((item) => {
       let uiStatus: 'Pending HOD' | 'Approved' | 'Rejected' | 'Clarification Requested' = 'Pending HOD';

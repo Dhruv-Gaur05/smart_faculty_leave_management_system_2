@@ -26,6 +26,7 @@ interface LeaveSanctionOrderModalProps {
     status: string;
     appliedOn?: string;
     hodComment?: string;
+    authorityTitle?: string;
     contactDuringLeave?: string;
     substitutionFaculty?: string;
     hodSignatureUrl?: string;
@@ -323,7 +324,9 @@ export const LeaveSanctionOrderModal: React.FC<LeaveSanctionOrderModalProps> = (
                   </span>
                 )}
               </div>
-              <p className="font-bold text-slate-900 text-xs">Head of Department (HOD)</p>
+              <p className="font-bold text-slate-900 text-xs">
+                {leave.authorityTitle || 'Head of Department (HOD)'}
+              </p>
               <p className="text-[11px] text-slate-600">{leave.department || 'Academic Department'}</p>
               <p className="text-[10px] font-mono text-slate-500">Timestamp: {approvalTimestamp}</p>
             </div>

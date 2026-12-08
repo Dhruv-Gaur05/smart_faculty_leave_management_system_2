@@ -98,22 +98,27 @@ export async function POST(request: Request) {
     }
 
     // 3. Enforce Role-Based Provisioning Boundaries
-    let finalRole: 'admin' | 'hod' | 'faculty';
+    let finalRole: 'admin' | 'vice_chancellor' | 'principal' | 'hod' | 'faculty';
     let finalDepartmentId: string | null = null;
     let deptNameDisplay = 'Central Administration';
 
     if (callerRole === 'admin') {
-      if (requestedRole !== 'admin' && requestedRole !== 'hod' && requestedRole !== 'faculty') {
+      if (
+        requestedRole !== 'admin' &&
+        requestedRole !== 'vice_chancellor' &&
+        requestedRole !== 'principal' &&
+        requestedRole !== 'hod' &&
+        requestedRole !== 'faculty'
+      ) {
         return NextResponse.json(
-          { error: 'Invalid target role. Admin can create accounts with role "admin", "hod", or "faculty".' },
+          { error: 'Invalid target role. Admin can create "admin", "vice_chancellor", "principal", "hod", or "faculty".' },
           { status: 400 }
         );
       }
 
       finalRole = requestedRole;
 
-      if (finalRole === 'admin') {
-        // For System Administrators, department can be optional (null for Central Administration) or selected
+      if (finalRole === 'admin' || finalRole === 'vice_chancellor' || finalRole === 'principal') {
         finalDepartmentId = requestedDepartmentId || null;
       } else {
         if (!requestedDepartmentId) {
@@ -256,9 +261,16 @@ export async function POST(request: Request) {
     if (profileUpsertError || !insertedProfile) {
       // Rollback auth user so we don't leave orphaned auth records
       await supabaseAdmin.auth.admin.deleteUser(newUserId);
+      const errMsg = profileUpsertError?.message || 'Failed to store profile record in database.';
+      const isRoleConstraint =
+        errMsg.includes('profiles_role_check') || profileUpsertError?.code === '23514';
       return NextResponse.json(
-        { error: profileUpsertError?.message || 'Failed to store profile record in database.' },
-        { status: 500 }
+        {
+          error: isRoleConstraint
+            ? 'Database role constraint needs updating: Please run supabase/hierarchy_roles_migration.sql in the Supabase SQL Editor to enable "principal" and "vice_chancellor" roles.'
+            : errMsg,
+        },
+        { status: isRoleConstraint ? 409 : 500 }
       );
     }
 
@@ -298,6 +310,10 @@ export async function POST(request: Request) {
     const roleTitle =
       finalRole === 'admin'
         ? 'System Administrator'
+        : finalRole === 'vice_chancellor'
+        ? 'Vice Chancellor'
+        : finalRole === 'principal'
+        ? 'Principal'
         : finalRole === 'hod'
         ? 'Head of Department'
         : 'Faculty member';

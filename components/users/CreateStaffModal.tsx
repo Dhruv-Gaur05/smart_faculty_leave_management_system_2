@@ -5,6 +5,8 @@ import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { createStaffAccount } from '@/lib/supabase/admin';
 import { generateSecurePassword } from '@/lib/utils/password';
+import { ROLE_DEFAULT_DESIGNATION } from '@/lib/auth/roles';
+import { UserRole } from '@/types/database';
 import {
   UserPlus,
   Loader2,
@@ -30,7 +32,7 @@ interface CreateStaffModalProps {
   mode: 'admin' | 'hod';
   departments: DepartmentOption[];
   lockedDepartment?: DepartmentOption | null;
-  defaultRole?: 'admin' | 'hod' | 'faculty';
+  defaultRole?: UserRole;
   defaultDepartmentId?: string;
 }
 
@@ -44,23 +46,19 @@ const CreateStaffForm: React.FC<Omit<CreateStaffModalProps, 'isOpen'>> = ({
   defaultRole = 'faculty',
   defaultDepartmentId,
 }) => {
-  const initialRole = mode === 'hod' ? 'faculty' : defaultRole;
+  const initialRole: UserRole = mode === 'hod' ? 'faculty' : defaultRole;
   const initialDepartmentId =
     mode === 'hod' && lockedDepartment
       ? lockedDepartment.id
       : defaultDepartmentId || (departments.length > 0 ? departments[0].id : '');
 
-  const [role, setRole] = useState<'admin' | 'hod' | 'faculty'>(initialRole);
+  const [role, setRole] = useState<UserRole>(initialRole);
   const [departmentId, setDepartmentId] = useState<string>(initialDepartmentId);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [employeeId, setEmployeeId] = useState('');
   const [designation, setDesignation] = useState(
-    initialRole === 'admin'
-      ? 'System Administrator'
-      : initialRole === 'hod'
-      ? 'Head of Department'
-      : 'Assistant Professor'
+    ROLE_DEFAULT_DESIGNATION[initialRole] || 'Assistant Professor'
   );
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -69,15 +67,11 @@ const CreateStaffForm: React.FC<Omit<CreateStaffModalProps, 'isOpen'>> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [missingKeyWarning, setMissingKeyWarning] = useState(false);
 
-  const handleRoleChange = (newRole: 'admin' | 'hod' | 'faculty') => {
+  const requiresDepartment = role === 'faculty' || role === 'hod';
+
+  const handleRoleChange = (newRole: UserRole) => {
     setRole(newRole);
-    if (newRole === 'admin') {
-      setDesignation('System Administrator');
-    } else if (newRole === 'hod') {
-      setDesignation('Head of Department');
-    } else if (newRole === 'faculty') {
-      setDesignation('Assistant Professor');
-    }
+    setDesignation(ROLE_DEFAULT_DESIGNATION[newRole] || 'Assistant Professor');
   };
 
   const generateTempPassword = () => {
@@ -91,7 +85,7 @@ const CreateStaffForm: React.FC<Omit<CreateStaffModalProps, 'isOpen'>> = ({
     setErrorMsg(null);
     setMissingKeyWarning(false);
 
-    if (role !== 'admin' && !departmentId) {
+    if (requiresDepartment && !departmentId) {
       setErrorMsg('Please select or assign a valid academic department first.');
       return;
     }
@@ -161,12 +155,14 @@ const CreateStaffForm: React.FC<Omit<CreateStaffModalProps, 'isOpen'>> = ({
               id="create-staff-role"
               aria-label="Staff Role"
               value={role}
-              onChange={(e) => handleRoleChange(e.target.value as 'admin' | 'hod' | 'faculty')}
+              onChange={(e) => handleRoleChange(e.target.value as UserRole)}
               disabled={submitting}
               className="w-full py-2.5 px-3.5 text-xs border border-slate-300 focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 rounded-lg bg-white text-slate-900 font-bold shadow-2xs"
             >
               <option value="faculty">Faculty Member</option>
               <option value="hod">Head of Department (HOD)</option>
+              <option value="principal">Principal (Reviews HOD Leaves)</option>
+              <option value="vice_chancellor">Vice Chancellor (Reviews Principal Leaves)</option>
               <option value="admin">System Administrator (Admin)</option>
             </select>
           ) : (
@@ -181,7 +177,7 @@ const CreateStaffForm: React.FC<Omit<CreateStaffModalProps, 'isOpen'>> = ({
 
         <div>
           <label htmlFor="create-staff-department" className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
-            Department {role !== 'admin' && <span className="text-rose-600">*</span>}
+            Department {requiresDepartment && <span className="text-rose-600">*</span>}
           </label>
           {mode === 'admin' ? (
             <select
@@ -189,14 +185,14 @@ const CreateStaffForm: React.FC<Omit<CreateStaffModalProps, 'isOpen'>> = ({
               aria-label="Department"
               value={departmentId}
               onChange={(e) => setDepartmentId(e.target.value)}
-              required={role !== 'admin'}
+              required={requiresDepartment}
               disabled={submitting}
               className="w-full py-2.5 px-3.5 text-xs border border-slate-300 focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 rounded-lg bg-white text-slate-900 font-medium shadow-2xs"
             >
-              {role === 'admin' && (
+              {!requiresDepartment && (
                 <option value="">Central Administration (Default)</option>
               )}
-              {departments.length === 0 && role !== 'admin' ? (
+              {departments.length === 0 && requiresDepartment ? (
                 <option value="">-- Create a Department First --</option>
               ) : (
                 departments.map((d) => (

@@ -1,4 +1,4 @@
-export type UserRole = 'faculty' | 'hod' | 'admin';
+export type UserRole = 'faculty' | 'hod' | 'principal' | 'vice_chancellor' | 'admin';
 
 export type LeaveType =
   | 'Casual Leave (CL)'
@@ -9,6 +9,8 @@ export type LeaveType =
 
 export type LeaveStatus =
   | 'Pending HOD'
+  | 'Pending Principal'
+  | 'Pending Vice Chancellor'
   | 'Approved'
   | 'Rejected'
   | 'Clarification Requested';

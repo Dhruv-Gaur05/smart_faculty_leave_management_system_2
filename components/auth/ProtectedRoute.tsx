@@ -4,6 +4,7 @@ import React, { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { UserRole } from '@/types/database';
+import { getDashboardPathForRole, ROLE_LABELS } from '@/lib/auth/roles';
 import { ShieldAlert, Loader2, ArrowRight, LogOut } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 
@@ -64,18 +65,6 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
   // Role authorization check
   if (allowedRoles && allowedRoles.length > 0 && role && !allowedRoles.includes(role)) {
-    const getDashboardPath = (userRole: UserRole) => {
-      switch (userRole) {
-        case 'hod':
-          return '/hod/dashboard';
-        case 'admin':
-          return '/admin/dashboard';
-        case 'faculty':
-        default:
-          return '/faculty/dashboard';
-      }
-    };
-
     return (
       <div className="max-w-xl mx-auto py-12 px-4">
         <div className="bg-white border border-rose-200 rounded-2xl shadow-xl p-8 text-center space-y-5">
@@ -105,9 +94,9 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
             <Button
               variant="primary"
               size="sm"
-              onClick={() => router.push(getDashboardPath(role))}
+              onClick={() => router.push(getDashboardPathForRole(role))}
             >
-              Go to My {role.toUpperCase()} Dashboard <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+              Go to My {ROLE_LABELS[role] || role.toUpperCase()} Dashboard <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
             </Button>
             <Button
               variant="outline"

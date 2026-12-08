@@ -13,7 +13,9 @@ import {
   Users,
   CheckCircle2,
   Mail,
-  BadgeCheck
+  BadgeCheck,
+  PlusSquare,
+  Clock
 } from 'lucide-react';
 
 export default function HodDashboardPage() {
@@ -100,8 +102,8 @@ export default function HodDashboardPage() {
         </Card>
 
         {/* Quick Review Portal Actions */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Card title="Pending Approvals" subtitle="Department Faculty Queue">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <Card title="Pending Faculty Approvals" subtitle="Department Review Queue">
             <p className="text-xs text-slate-700 leading-relaxed mb-4 font-medium">
               Evaluate, approve, reject, or request clarification on incoming faculty leave applications.
             </p>
@@ -115,7 +117,35 @@ export default function HodDashboardPage() {
             </Button>
           </Card>
 
-          <Card title="Department Faculty" subtitle="Faculty Roster & Availability">
+          <Card title="Apply for Leave" subtitle="Routes to Principal">
+            <p className="text-xs text-slate-700 leading-relaxed mb-4 font-medium">
+              Submit your personal HOD leave request. Applications are routed directly to the Principal.
+            </p>
+            <Button
+              variant="primary"
+              size="sm"
+              className="w-full py-2.5 rounded-lg font-bold bg-emerald-700 hover:bg-emerald-800"
+              onClick={() => router.push('/faculty/apply-leave')}
+            >
+              <PlusSquare className="w-4 h-4 mr-1.5" /> Apply Leave (Principal)
+            </Button>
+          </Card>
+
+          <Card title="My Leave Applications" subtitle="HOD Personal History">
+            <p className="text-xs text-slate-700 leading-relaxed mb-4 font-medium">
+              Track approval status, Principal remarks, sanction orders, and gate passes for your leaves.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full py-2.5 rounded-lg font-bold"
+              onClick={() => router.push('/faculty/applications')}
+            >
+              <Clock className="w-4 h-4 mr-1.5" /> My Leave Records
+            </Button>
+          </Card>
+
+          <Card title="Department Faculty" subtitle="Faculty Roster & Coverage">
             <p className="text-xs text-slate-700 leading-relaxed mb-4 font-medium">
               View department faculty members, active leaves today, and teaching substitution coverage.
             </p>
@@ -127,15 +157,6 @@ export default function HodDashboardPage() {
             >
               <Users className="w-4 h-4 mr-1.5" /> View Department Staff
             </Button>
-          </Card>
-
-          <Card title="Access Policy" subtitle="Role Guard">
-            <p className="text-xs text-slate-700 leading-relaxed mb-2 font-medium">
-              This portal is strictly restricted to verified <strong className="text-slate-900">Department Heads (HOD)</strong>.
-            </p>
-            <div className="bg-slate-100 p-2.5 rounded-lg border border-slate-200 text-xs text-slate-800 font-mono font-medium">
-              Role: &apos;hod&apos; | RLS Enforced
-            </div>
           </Card>
         </div>
       </div>

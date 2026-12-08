@@ -18,6 +18,7 @@ import {
 } from '@/lib/supabase/faculty';
 import { LeaveTypeRow } from '@/types/database';
 import { AcademicHoliday } from '@/types';
+import { getApproverTitleForApplicant, getDashboardPathForRole, getPendingStatusLabelForApplicantRole } from '@/lib/auth/roles';
 import {
   ArrowLeft,
   Calendar,
@@ -38,7 +39,10 @@ import {
 
 export default function ApplyLeavePage() {
   const router = useRouter();
-  const { user, profile, session } = useAuth();
+  const { user, profile, role, session } = useAuth();
+  const activeRole = role || 'faculty';
+  const targetApproverTitle = getApproverTitleForApplicant(activeRole);
+  const backDashboardHref = getDashboardPathForRole(activeRole);
 
   const [leaveTypes, setLeaveTypes] = useState<LeaveTypeRow[]>([]);
   const [applications, setApplications] = useState<DetailedLeaveApplication[]>([]);
@@ -324,7 +328,7 @@ export default function ApplyLeavePage() {
         }
 
         setSuccessMessage(
-          `Leave application (ID: ${data.id}) submitted successfully! Your application is now Pending HOD review.`
+          `Leave application (ID: ${data.id}) submitted successfully! Status: ${getPendingStatusLabelForApplicantRole(activeRole)} review.`
         );
 
         // Dispatch unified in-app notification & email alert to HOD
@@ -367,10 +371,10 @@ export default function ApplyLeavePage() {
   const todayStr = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
 
   return (
-    <ProtectedRoute allowedRoles={['faculty']}>
+    <ProtectedRoute allowedRoles={['faculty', 'hod', 'principal']}>
       <div className="flex flex-col md:flex-row gap-6">
         <Sidebar
-          role="faculty"
+          role={activeRole}
           userName={facultyDisplayName}
           department={departmentName}
           designation={facultyDesignation}
@@ -381,16 +385,16 @@ export default function ApplyLeavePage() {
           <div className="bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 text-white p-6 rounded-2xl border-l-8 border-amber-500 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
             <div>
               <Link
-                href="/faculty/dashboard"
+                href={backDashboardHref}
                 className="text-xs text-amber-300 hover:text-white flex items-center gap-1.5 mb-1.5 font-bold uppercase tracking-wider transition-colors"
               >
-                <ArrowLeft className="w-3.5 h-3.5" /> Back to Faculty Dashboard
+                <ArrowLeft className="w-3.5 h-3.5" /> Back to Dashboard
               </Link>
               <h1 className="text-xl sm:text-2xl font-bold uppercase font-serif tracking-wide text-white">
                 Submit Official Leave Application
               </h1>
               <p className="text-xs text-blue-200/90 mt-0.5 font-medium">
-                Central University Academic Registry — Leave Application Protocol
+                Routed automatically to <strong>{targetApproverTitle}</strong> for sanction
               </p>
             </div>
           </div>
@@ -994,7 +998,7 @@ export default function ApplyLeavePage() {
                   type="button"
                   variant="outline"
                   size="md"
-                  onClick={() => router.push('/faculty/dashboard')}
+                  onClick={() => router.push(backDashboardHref)}
                   disabled={isSubmitting}
                 >
                   Cancel

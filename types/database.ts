@@ -1,5 +1,5 @@
 // Supabase Database Table Definitions
-export type UserRole = 'faculty' | 'hod' | 'admin';
+export type UserRole = 'faculty' | 'hod' | 'principal' | 'vice_chancellor' | 'admin';
 export type LeaveApplicationStatus = 'pending' | 'approved' | 'rejected' | 'clarification';
 export type ApprovalAction = 'approved' | 'rejected' | 'clarification';
 

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { dispatchWorkflowNotification, WorkflowNotificationEvent } from '@/lib/notifications/dispatcher';
 import { getSupabaseAdminClient, isServiceRoleConfigured, verifyRequestCaller } from '@/lib/supabase/server-admin';
 import { applyRateLimit } from '@/lib/security/rateLimit';
+import { canReviewerActOnApplicant, getApproverRoleForApplicant, ROLE_LABELS } from '@/lib/auth/roles';
+import { UserRole } from '@/types/database';
 
 const ALLOWED_EVENTS: ReadonlySet<WorkflowNotificationEvent['event']> = new Set([
   'NEW_LEAVE_APPLICATION',
@@ -11,9 +13,15 @@ const ALLOWED_EVENTS: ReadonlySet<WorkflowNotificationEvent['event']> = new Set(
   'CLARIFICATION_SUBMITTED',
 ]);
 
-const FACULTY_SELF_EVENTS: ReadonlySet<WorkflowNotificationEvent['event']> = new Set([
+const APPLICANT_SELF_EVENTS: ReadonlySet<WorkflowNotificationEvent['event']> = new Set([
   'NEW_LEAVE_APPLICATION',
   'CLARIFICATION_SUBMITTED',
+]);
+
+const DECISION_EVENTS: ReadonlySet<WorkflowNotificationEvent['event']> = new Set([
+  'LEAVE_APPROVED',
+  'LEAVE_REJECTED',
+  'CLARIFICATION_REQUESTED',
 ]);
 
 export async function POST(req: NextRequest) {
@@ -63,22 +71,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Strict RBAC: Faculty callers may ONLY dispatch self submission / clarification events
-    if (caller.profile.role === 'faculty') {
-      if (!FACULTY_SELF_EVENTS.has(event)) {
-        return NextResponse.json(
-          { success: false, error: 'Forbidden: Only HODs or Administrators can dispatch review decision alerts.' },
-          { status: 403 }
-        );
-      }
-      if (facultyId && facultyId !== caller.userId) {
-        return NextResponse.json(
-          { success: false, error: 'Forbidden: Faculty cannot dispatch alerts on behalf of another user.' },
-          { status: 403 }
-        );
-      }
-    } else if (caller.profile.role !== 'hod' && caller.profile.role !== 'admin') {
-      return NextResponse.json({ success: false, error: 'Forbidden.' }, { status: 403 });
+    // Strict RBAC: decision alerts are strictly restricted to reviewing roles
+    if (DECISION_EVENTS.has(event) && caller.profile.role === 'faculty') {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Only HOD, Principal, Vice Chancellor, or Admin can dispatch decision alerts.' },
+        { status: 403 }
+      );
+    }
+
+    if (APPLICANT_SELF_EVENTS.has(event) && caller.profile.role === 'faculty' && facultyId && facultyId !== caller.userId) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Faculty cannot dispatch alerts on behalf of another user.' },
+        { status: 403 }
+      );
     }
 
     if (!applicationId) {
@@ -93,12 +98,13 @@ export async function POST(req: NextRequest) {
     let recipientEmail = '';
     let recipientName = 'Academic Officer';
     let facultyName = caller.profile.name || 'Faculty Member';
+    let applicantRole: UserRole = caller.profile.role;
     let departmentName = 'Academic Department';
 
     if (isServiceRoleConfigured()) {
       const client = getSupabaseAdminClient();
 
-      // Verify ownership / department scoping against leave_applications
+      // Verify ownership / hierarchy scoping against leave_applications
       const { data: appRow } = await client
         .from('leave_applications')
         .select('id, faculty_id')
@@ -112,9 +118,9 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (caller.profile.role === 'faculty' && appRow.faculty_id !== caller.userId) {
+      if (APPLICANT_SELF_EVENTS.has(event) && appRow.faculty_id !== caller.userId && caller.profile.role !== 'admin') {
         return NextResponse.json(
-          { success: false, error: 'Forbidden: You can only trigger workflow notifications for your own application.' },
+          { success: false, error: 'Forbidden: You can only trigger submission notifications for your own application.' },
           { status: 403 }
         );
       }
@@ -122,18 +128,26 @@ export async function POST(req: NextRequest) {
       const targetFacultyId = effectiveFacultyId || appRow.faculty_id;
       const { data: facProfile } = await client
         .from('profiles')
-        .select('name, email, department_id, departments:department_id(department_name, hod_id)')
+        .select('name, email, role, department_id, departments:department_id(department_name, hod_id)')
         .eq('id', targetFacultyId)
         .maybeSingle();
 
       if (facProfile) {
+        applicantRole = (facProfile.role as UserRole) || 'faculty';
         if (
-          caller.profile.role === 'hod' &&
-          caller.profile.department_id &&
-          facProfile.department_id !== caller.profile.department_id
+          DECISION_EVENTS.has(event) &&
+          !canReviewerActOnApplicant(
+            caller.profile.role,
+            caller.profile.department_id,
+            applicantRole,
+            facProfile.department_id
+          )
         ) {
           return NextResponse.json(
-            { success: false, error: 'Forbidden: Cannot dispatch alerts for faculty outside your department.' },
+            {
+              success: false,
+              error: `Forbidden: ${ROLE_LABELS[caller.profile.role]} cannot dispatch decision alerts for ${ROLE_LABELS[applicantRole]}.`,
+            },
             { status: 403 }
           );
         }
@@ -142,10 +156,14 @@ export async function POST(req: NextRequest) {
         const dept = (facProfile as unknown as { departments?: { department_name?: string; hod_id?: string | null } | null })?.departments;
         if (dept?.department_name) {
           departmentName = dept.department_name;
+        } else if (applicantRole === 'principal' || applicantRole === 'vice_chancellor') {
+          departmentName = 'Central Administration';
         }
 
-        if (FACULTY_SELF_EVENTS.has(event)) {
-          if (facProfile.department_id) {
+        if (APPLICANT_SELF_EVENTS.has(event)) {
+          const targetApproverRole = getApproverRoleForApplicant(applicantRole);
+
+          if (targetApproverRole === 'hod' && facProfile.department_id) {
             const { data: hodProfile } = await client
               .from('profiles')
               .select('id, name, email')
@@ -169,6 +187,21 @@ export async function POST(req: NextRequest) {
                 recipientEmail = deptHod.email;
                 recipientName = deptHod.name || 'Head of Department';
               }
+            }
+          } else {
+            // Hierarchical routing: HOD -> Principal, Principal -> Vice Chancellor, VC/Admin -> Admin
+            const { data: approverProfile } = await client
+              .from('profiles')
+              .select('id, name, email')
+              .eq('role', targetApproverRole)
+              .order('created_at', { ascending: true })
+              .limit(1)
+              .maybeSingle();
+
+            if (approverProfile) {
+              recipientId = approverProfile.id;
+              recipientEmail = approverProfile.email;
+              recipientName = approverProfile.name || ROLE_LABELS[targetApproverRole];
             }
           }
         } else {
@@ -205,6 +238,8 @@ export async function POST(req: NextRequest) {
       reason: reason || 'Academic Leave',
       department: departmentName,
       hodRemarks: remarks,
+      approverTitle: `${caller.profile.name} (${ROLE_LABELS[caller.profile.role]})`,
+      applicantRole,
     };
 
     await dispatchWorkflowNotification(eventPayload);

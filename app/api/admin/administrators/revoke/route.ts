@@ -5,9 +5,11 @@ import {
   verifyRequestCaller,
 } from '@/lib/supabase/server-admin';
 
+import { ROLE_DEFAULT_DESIGNATION } from '@/lib/auth/roles';
+
 interface RevokeAdminBody {
   profileId?: string;
-  targetRole?: 'faculty' | 'hod';
+  targetRole?: 'faculty' | 'hod' | 'principal' | 'vice_chancellor';
 }
 
 /**
@@ -100,8 +102,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const fallbackDesignation =
-      targetRole === 'hod' ? 'Head of Department' : 'Assistant Professor';
+    const fallbackDesignation = ROLE_DEFAULT_DESIGNATION[targetRole] || 'Assistant Professor';
 
     // 2. Update profile to targetRole
     const { data: updatedProfile, error: updateErr } = await supabaseAdmin

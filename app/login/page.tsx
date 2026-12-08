@@ -19,9 +19,11 @@ import {
   Shield,
   FileText,
   KeyRound,
-  Database
+  Database,
+  Award,
+  Crown
 } from 'lucide-react';
-import { UserRole } from '@/types/database';
+import { getDashboardPathForRole } from '@/lib/auth/roles';
 
 function LoginForm() {
   const router = useRouter();
@@ -36,23 +38,10 @@ function LoginForm() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Helper to get dashboard path by role
-  const getDashboardPath = (userRole: UserRole) => {
-    switch (userRole) {
-      case 'hod':
-        return '/hod/dashboard';
-      case 'admin':
-        return '/admin/dashboard';
-      case 'faculty':
-      default:
-        return '/faculty/dashboard';
-    }
-  };
-
   // If already logged in, redirect to respective dashboard
   useEffect(() => {
     if (!authLoading && user && role) {
-      router.push(getDashboardPath(role));
+      router.push(getDashboardPathForRole(role));
     }
   }, [user, role, authLoading, router]);
 
@@ -87,7 +76,7 @@ function LoginForm() {
       }
 
       if (userRole) {
-        router.push(getDashboardPath(userRole));
+        router.push(getDashboardPathForRole(userRole));
       } else {
         router.push('/faculty/dashboard');
       }
@@ -151,7 +140,7 @@ function LoginForm() {
               </span>
               <span className="text-[10px] text-slate-600 font-mono">Click to autofill</span>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2">
               <button
                 type="button"
                 onClick={() => handleQuickFill('faculty@university.edu')}
@@ -174,6 +163,30 @@ function LoginForm() {
                   <span>HOD</span>
                 </div>
                 <div className="text-[11px] text-slate-600 truncate mt-0.5 font-mono">hod@university.edu</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleQuickFill('principal@university.edu')}
+                className="text-left p-2.5 bg-white border border-slate-300 hover:border-blue-900 hover:bg-blue-50/50 rounded-lg transition-colors cursor-pointer"
+              >
+                <div className="flex items-center space-x-1.5 text-xs font-bold text-blue-900">
+                  <Award className="w-3.5 h-3.5 shrink-0" />
+                  <span>Principal</span>
+                </div>
+                <div className="text-[11px] text-slate-600 truncate mt-0.5 font-mono">principal@university.edu</div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleQuickFill('vc@university.edu')}
+                className="text-left p-2.5 bg-white border border-slate-300 hover:border-blue-900 hover:bg-blue-50/50 rounded-lg transition-colors cursor-pointer"
+              >
+                <div className="flex items-center space-x-1.5 text-xs font-bold text-blue-900">
+                  <Crown className="w-3.5 h-3.5 shrink-0" />
+                  <span>Vice Chancellor</span>
+                </div>
+                <div className="text-[11px] text-slate-600 truncate mt-0.5 font-mono">vc@university.edu</div>
               </button>
 
               <button
@@ -302,21 +315,31 @@ function LoginForm() {
               <span>Role-Based Portal Access Guide:</span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center text-[10px]">
+            <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-2 text-center text-[10px]">
               <div className="bg-slate-50 border border-slate-200 p-2 rounded-lg">
                 <span className="font-bold text-slate-800 block">Faculty</span>
                 <span className="text-slate-600 font-mono text-[9px] block">/faculty/dashboard</span>
-                <span className="text-slate-700 mt-1 block">Apply &amp; track leaves</span>
+                <span className="text-slate-700 mt-1 block">Goes to HOD</span>
               </div>
               <div className="bg-slate-50 border border-slate-200 p-2 rounded-lg">
                 <span className="font-bold text-slate-800 block">HOD</span>
                 <span className="text-slate-600 font-mono text-[9px] block">/hod/dashboard</span>
-                <span className="text-slate-700 mt-1 block">Review &amp; approve</span>
+                <span className="text-slate-700 mt-1 block">Reviews Faculty • Goes to Principal</span>
+              </div>
+              <div className="bg-slate-50 border border-slate-200 p-2 rounded-lg">
+                <span className="font-bold text-slate-800 block">Principal</span>
+                <span className="text-slate-600 font-mono text-[9px] block">/principal/dashboard</span>
+                <span className="text-slate-700 mt-1 block">Reviews HOD • Goes to VC</span>
+              </div>
+              <div className="bg-slate-50 border border-slate-200 p-2 rounded-lg">
+                <span className="font-bold text-slate-800 block">Vice Chancellor</span>
+                <span className="text-slate-600 font-mono text-[9px] block">/vice-chancellor</span>
+                <span className="text-slate-700 mt-1 block">Reviews Principal</span>
               </div>
               <div className="bg-slate-50 border border-slate-200 p-2 rounded-lg">
                 <span className="font-bold text-slate-800 block">Admin</span>
                 <span className="text-slate-600 font-mono text-[9px] block">/admin/dashboard</span>
-                <span className="text-slate-700 mt-1 block">Institutional control</span>
+                <span className="text-slate-700 mt-1 block">Above All Tiers</span>
               </div>
             </div>
 

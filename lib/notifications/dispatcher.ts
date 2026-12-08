@@ -1,5 +1,7 @@
 import { createUserNotification } from '@/lib/supabase/notifications';
 import { sendBtuEmail, LeaveEmailPayload } from '@/lib/email/service';
+import { getApproverRoleForApplicant, getReviewQueuePathForRole } from '@/lib/auth/roles';
+import { UserRole } from '@/types/database';
 
 export interface WorkflowNotificationEvent {
   event:
@@ -20,10 +22,15 @@ export interface WorkflowNotificationEvent {
   reason: string;
   department?: string;
   hodRemarks?: string;
+  approverTitle?: string;
+  applicantRole?: UserRole;
 }
 
 export async function dispatchWorkflowNotification(eventData: WorkflowNotificationEvent) {
   const origin = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+  const targetReviewerRole = getApproverRoleForApplicant(eventData.applicantRole);
+  const reviewQueueUrl = `${getReviewQueuePathForRole(targetReviewerRole)}#approvals`;
+  const authorityLabel = eventData.approverTitle || 'Reviewing Authority';
 
   let inAppTitle = '';
   let inAppMessage = '';
@@ -39,16 +46,16 @@ export async function dispatchWorkflowNotification(eventData: WorkflowNotificati
       inAppTitle = `New Leave Application: ${eventData.facultyName}`;
       inAppMessage = `${eventData.facultyName} has submitted an application for ${eventData.leaveType} (${eventData.totalDays} days: ${eventData.startDate} to ${eventData.endDate}).`;
       inAppType = 'leave_applied';
-      actionUrl = `/hod#approvals`;
+      actionUrl = reviewQueueUrl;
       emailSubject = `New Leave Application from ${eventData.facultyName} (${eventData.leaveType})`;
-      headline = `New Faculty Leave Request Awaiting Your Review`;
+      headline = `New Leave Request Awaiting Your Review`;
       statusBadge = { label: 'Pending Review', color: '#854d0e', bgColor: '#fef9c3' };
       actionButtonText = 'Review & Sanction Application';
       break;
 
     case 'LEAVE_APPROVED':
       inAppTitle = `Leave Officially Sanctioned!`;
-      inAppMessage = `Your application for ${eventData.leaveType} (${eventData.startDate} to ${eventData.endDate}) has been sanctioned by Head of Department.`;
+      inAppMessage = `Your application for ${eventData.leaveType} (${eventData.startDate} to ${eventData.endDate}) has been sanctioned by ${authorityLabel}.`;
       inAppType = 'leave_approved';
       actionUrl = `/faculty/applications/${eventData.applicationId}`;
       emailSubject = `Leave Sanctioned: ${eventData.leaveType} (#${eventData.applicationId.slice(0, 8).toUpperCase()})`;
@@ -59,7 +66,7 @@ export async function dispatchWorkflowNotification(eventData: WorkflowNotificati
 
     case 'LEAVE_REJECTED':
       inAppTitle = `Leave Application Update`;
-      inAppMessage = `Your application for ${eventData.leaveType} was not sanctioned. Reason: ${eventData.hodRemarks || 'Administrative constraints'}`;
+      inAppMessage = `Your application for ${eventData.leaveType} was not sanctioned by ${authorityLabel}. Reason: ${eventData.hodRemarks || 'Administrative constraints'}`;
       inAppType = 'leave_rejected';
       actionUrl = `/faculty/applications/${eventData.applicationId}`;
       emailSubject = `Leave Request Decision: ${eventData.leaveType}`;
@@ -70,7 +77,7 @@ export async function dispatchWorkflowNotification(eventData: WorkflowNotificati
 
     case 'CLARIFICATION_REQUESTED':
       inAppTitle = `Action Required: Clarification Requested`;
-      inAppMessage = `HOD has requested additional information regarding your ${eventData.leaveType} application: "${eventData.hodRemarks || 'Please clarify'}"`;
+      inAppMessage = `${authorityLabel} requested additional information regarding your ${eventData.leaveType} application: "${eventData.hodRemarks || 'Please clarify'}"`;
       inAppType = 'clarification';
       actionUrl = `/faculty/applications/${eventData.applicationId}`;
       emailSubject = `Action Required: Clarification Requested (#${eventData.applicationId.slice(0, 8).toUpperCase()})`;
@@ -83,9 +90,9 @@ export async function dispatchWorkflowNotification(eventData: WorkflowNotificati
       inAppTitle = `Clarification Received: ${eventData.facultyName}`;
       inAppMessage = `${eventData.facultyName} has provided a written response to your clarification request for ${eventData.leaveType}.`;
       inAppType = 'clarification';
-      actionUrl = `/hod#approvals`;
+      actionUrl = reviewQueueUrl;
       emailSubject = `Clarification Submitted by ${eventData.facultyName}`;
-      headline = `Faculty Clarification Response Submitted`;
+      headline = `Applicant Clarification Response Submitted`;
       statusBadge = { label: 'Clarification Provided', color: '#1e3a8a', bgColor: '#dbeafe' };
       actionButtonText = 'Review Response & Sanction';
       break;

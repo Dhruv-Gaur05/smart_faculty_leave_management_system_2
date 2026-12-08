@@ -16,9 +16,9 @@ async function requireCalendarManager(req: NextRequest) {
   if (!caller || authError) {
     return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
   }
-  if (caller.profile.role !== 'admin' && caller.profile.role !== 'hod') {
+  if (!['admin', 'vice_chancellor', 'principal', 'hod'].includes(caller.profile.role)) {
     return NextResponse.json(
-      { success: false, error: 'Forbidden: Only administrators or HODs can modify the academic calendar.' },
+      { success: false, error: 'Forbidden: Only administrators, executive authorities, or HODs can modify the academic calendar.' },
       { status: 403 }
     );
   }
