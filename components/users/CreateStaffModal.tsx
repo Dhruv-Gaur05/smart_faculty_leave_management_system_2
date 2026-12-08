@@ -153,11 +153,13 @@ const CreateStaffForm: React.FC<Omit<CreateStaffModalProps, 'isOpen'>> = ({
       {/* Role & Department Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
         <div>
-          <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+          <label htmlFor="create-staff-role" className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
             Staff Role <span className="text-rose-600">*</span>
           </label>
           {mode === 'admin' ? (
             <select
+              id="create-staff-role"
+              aria-label="Staff Role"
               value={role}
               onChange={(e) => handleRoleChange(e.target.value as 'admin' | 'hod' | 'faculty')}
               disabled={submitting}
@@ -178,11 +180,13 @@ const CreateStaffForm: React.FC<Omit<CreateStaffModalProps, 'isOpen'>> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+          <label htmlFor="create-staff-department" className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
             Department {role !== 'admin' && <span className="text-rose-600">*</span>}
           </label>
           {mode === 'admin' ? (
             <select
+              id="create-staff-department"
+              aria-label="Department"
               value={departmentId}
               onChange={(e) => setDepartmentId(e.target.value)}
               required={role !== 'admin'}

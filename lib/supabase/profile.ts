@@ -32,6 +32,11 @@ function writeFallbackProfiles(profiles: Profile[]): void {
  * Fetch profile by user ID or email
  */
 export async function fetchProfileByIdOrEmail(identifier: string): Promise<Profile | null> {
+  const all = readFallbackProfiles();
+  const fallbackMatch = all.find(
+    (p) => p.id === identifier || p.email.toLowerCase() === identifier.toLowerCase()
+  );
+
   // 1. Try Supabase when service role is configured
   if (isServiceRoleConfigured()) {
     try {
@@ -46,17 +51,27 @@ export async function fetchProfileByIdOrEmail(identifier: string): Promise<Profi
         .maybeSingle();
 
       if (!error && data) {
-        return data as Profile;
+        const dbProf = data as Profile;
+        // Merge fallback extended fields when extended SQL columns are not yet present in Supabase
+        if (fallbackMatch) {
+          return {
+            ...fallbackMatch,
+            ...dbProf,
+            phone: dbProf.phone ?? fallbackMatch.phone ?? null,
+            avatar_url: dbProf.avatar_url ?? fallbackMatch.avatar_url ?? null,
+            signature_url: dbProf.signature_url ?? fallbackMatch.signature_url ?? null,
+            room_number: dbProf.room_number ?? fallbackMatch.room_number ?? null,
+            emergency_contact: dbProf.emergency_contact ?? fallbackMatch.emergency_contact ?? null,
+          };
+        }
+        return dbProf;
       }
     } catch (err) {
       console.warn('Error fetching profile from Supabase:', err);
     }
   }
 
-  // 2. Fallback store
-  const all = readFallbackProfiles();
-  const match = all.find((p) => p.id === identifier || p.email.toLowerCase() === identifier.toLowerCase());
-  return match || null;
+  return fallbackMatch || null;
 }
 
 /**
@@ -88,52 +103,69 @@ export async function saveProfileDetails(
       .maybeSingle();
 
     if (error) {
-      console.error('Supabase saveProfileDetails error:', error);
-      throw new Error(
-        error.message.includes('column')
-          ? `Database schema needs profiles_extended.sql migration: ${error.message}`
-          : error.message
-      );
-    }
-
-    if (data) {
+      const isMissingColumn =
+        error.message.includes('column') || error.message.includes('schema cache');
+      if (isMissingColumn) {
+        console.warn(
+          'Extended profile columns missing in Supabase schema cache; persisting base name in DB and extended fields in local fallback:',
+          error.message
+        );
+        if (updates.name !== undefined) {
+          const { data: baseData } = await client
+            .from('profiles')
+            .update({ name: updates.name })
+            .eq('id', userId)
+            .select()
+            .maybeSingle();
+          if (baseData) {
+            updatedRecord = baseData as Profile;
+          }
+        }
+      } else {
+        console.error('Supabase saveProfileDetails error:', error);
+        throw new Error(error.message);
+      }
+    } else if (data) {
       updatedRecord = data as Profile;
     }
   }
 
   // 2. Always sync with fallback local store
   const all = readFallbackProfiles();
-  const idx = all.findIndex((p) => p.id === userId || (updates.email && p.email.toLowerCase() === updates.email.toLowerCase()));
+  const idx = all.findIndex(
+    (p) => p.id === userId || (updates.email && p.email.toLowerCase() === updates.email.toLowerCase())
+  );
 
   if (idx >= 0) {
     all[idx] = {
       ...all[idx],
+      ...(updatedRecord || {}),
       ...updates,
       id: all[idx].id,
-      email: all[idx].email,
-      role: all[idx].role,
-      employee_id: all[idx].employee_id,
+      email: (updatedRecord?.email || all[idx].email),
+      role: (updatedRecord?.role || all[idx].role),
+      employee_id: (updatedRecord?.employee_id || all[idx].employee_id),
     };
     writeFallbackProfiles(all);
-    return updatedRecord || all[idx];
+    return all[idx];
   } else {
     const newP: Profile = {
       id: userId,
-      employee_id: updates.employee_id || `BTU-${Date.now().toString().slice(-4)}`,
-      name: updates.name || 'University Faculty Member',
-      email: updates.email || '',
-      role: updates.role || 'faculty',
-      department_id: updates.department_id || null,
-      designation: updates.designation || 'Academic Staff',
-      phone: updates.phone || null,
-      avatar_url: updates.avatar_url || null,
-      signature_url: updates.signature_url || null,
-      room_number: updates.room_number || null,
-      emergency_contact: updates.emergency_contact || null,
-      created_at: new Date().toISOString(),
+      employee_id: updatedRecord?.employee_id || updates.employee_id || `BTU-${Date.now().toString().slice(-4)}`,
+      name: updatedRecord?.name || updates.name || 'University Faculty Member',
+      email: updatedRecord?.email || updates.email || '',
+      role: updatedRecord?.role || updates.role || 'faculty',
+      department_id: updatedRecord?.department_id ?? updates.department_id ?? null,
+      designation: updatedRecord?.designation || updates.designation || 'Academic Staff',
+      phone: updates.phone ?? updatedRecord?.phone ?? null,
+      avatar_url: updates.avatar_url ?? updatedRecord?.avatar_url ?? null,
+      signature_url: updates.signature_url ?? updatedRecord?.signature_url ?? null,
+      room_number: updates.room_number ?? updatedRecord?.room_number ?? null,
+      emergency_contact: updates.emergency_contact ?? updatedRecord?.emergency_contact ?? null,
+      created_at: updatedRecord?.created_at || new Date().toISOString(),
     };
     all.push(newP);
     writeFallbackProfiles(all);
-    return updatedRecord || newP;
+    return newP;
   }
 }

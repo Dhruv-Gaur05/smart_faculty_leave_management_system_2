@@ -6,7 +6,6 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useAuth } from '@/lib/auth/AuthContext';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { Card } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import {
   getFacultyApplications,
@@ -41,22 +40,24 @@ export default function FacultyDashboardPage() {
   const [leaveTypes, setLeaveTypes] = useState<LeaveTypeRow[]>([]);
   const [errorState, setErrorState] = useState<string | null>(null);
 
+  const deptIdFromProfile = profile?.department_id;
   useEffect(() => {
+    const userId = user?.id;
+    if (!userId) return;
     let isCancelled = false;
-    if (!user) return;
 
     (async () => {
       try {
         // Fetch faculty profile, personal applications, and official leave types in parallel
         const [fullProfile, apps, types] = await Promise.all([
-          getFacultyProfile(user.id),
-          getFacultyApplications(user.id),
+          getFacultyProfile(userId),
+          getFacultyApplications(userId),
           getLeaveTypes(),
         ]);
         if (isCancelled) return;
         if (fullProfile?.department_name) {
           setFacultyDept(fullProfile.department_name);
-        } else if (profile?.department_id) {
+        } else if (deptIdFromProfile) {
           setFacultyDept('Department of Computer Science & Engineering');
         }
 
@@ -77,7 +78,7 @@ export default function FacultyDashboardPage() {
     return () => {
       isCancelled = true;
     };
-  }, [user, profile]);
+  }, [user?.id, deptIdFromProfile]);
 
   // Dynamically compute real-time leave balances based on actual applications
   // For any new faculty account with 0 applications, used is 0 and full quota is available
@@ -126,14 +127,11 @@ export default function FacultyDashboardPage() {
               </p>
             </div>
             <div>
-              <Link href="/faculty/apply-leave">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold uppercase tracking-wider text-xs px-4 py-2.5 rounded-lg shadow-sm"
-                >
-                  <PlusSquare className="w-4 h-4 mr-1.5" /> Apply for Leave
-                </Button>
+              <Link
+                href="/faculty/apply-leave"
+                className="inline-flex items-center justify-center bg-emerald-700 hover:bg-emerald-800 text-white font-bold uppercase tracking-wider text-xs px-4 py-2.5 rounded-lg shadow-sm transition-all"
+              >
+                <PlusSquare className="w-4 h-4 mr-1.5" /> Apply for Leave
               </Link>
             </div>
           </div>
@@ -322,7 +320,7 @@ export default function FacultyDashboardPage() {
             subtitle="Live records from Supabase database for this faculty member"
           >
             {loadingData ? (
-              <div className="py-12 flex flex-col items-center justify-center space-y-3">
+              <div className="min-h-[380px] py-12 flex flex-col items-center justify-center space-y-3">
                 <Loader2 className="w-8 h-8 text-blue-900 animate-spin" />
                 <p className="text-xs text-slate-600 font-medium">Fetching leave applications from Supabase...</p>
               </div>
@@ -346,10 +344,11 @@ export default function FacultyDashboardPage() {
                   </p>
                 </div>
                 <div className="pt-2">
-                  <Link href="/faculty/apply-leave">
-                    <Button variant="primary" size="sm">
-                      <PlusSquare className="w-4 h-4 mr-1.5" /> Submit First Leave Application
-                    </Button>
+                  <Link
+                    href="/faculty/apply-leave"
+                    className="inline-flex items-center justify-center px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-900 hover:bg-blue-950 text-white shadow-xs transition-all"
+                  >
+                    <PlusSquare className="w-4 h-4 mr-1.5" /> Apply for Leave Now
                   </Link>
                 </div>
               </div>
@@ -381,7 +380,7 @@ export default function FacultyDashboardPage() {
                             {app.leave_type?.name || 'Casual Leave'}
                           </td>
                           <td className="py-3 px-3.5 text-slate-700 font-medium">
-                            {app.from_date} <span className="text-slate-400 font-normal">to</span> {app.to_date}
+                            {app.from_date} <span className="text-slate-600 font-normal">to</span> {app.to_date}
                           </td>
                           <td className="py-3 px-3.5 font-bold text-slate-950">
                             {app.days} {app.days === 1 ? 'Day' : 'Days'}

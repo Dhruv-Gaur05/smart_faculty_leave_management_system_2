@@ -440,10 +440,11 @@ export default function FacultyApplicationsPage() {
                   </Button>
                 ) : (
                   <div className="pt-2">
-                    <Link href="/faculty/apply-leave">
-                      <Button variant="primary" size="sm">
-                        <PlusSquare className="w-4 h-4 mr-1.5" /> Submit New Leave Application
-                      </Button>
+                    <Link
+                      href="/faculty/apply-leave"
+                      className="inline-flex items-center justify-center px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-900 hover:bg-blue-950 text-white shadow-xs transition-all"
+                    >
+                      <PlusSquare className="w-4 h-4 mr-1.5" /> Submit New Leave Application
                     </Link>
                   </div>
                 )}
@@ -476,7 +477,7 @@ export default function FacultyApplicationsPage() {
                           {app.leave_type?.name || 'Casual Leave'}
                         </td>
                         <td className="py-3 px-3.5 text-slate-700 font-mono text-[11px] font-medium">
-                          {app.from_date} <span className="text-slate-400 font-normal">→</span> {app.to_date}
+                          {app.from_date} <span className="text-slate-600 font-normal">→</span> {app.to_date}
                         </td>
                         <td className="py-3 px-3.5 font-bold text-slate-950">
                           {app.days} {app.days === 1 ? 'Day' : 'Days'}
@@ -593,6 +594,7 @@ export default function FacultyApplicationsPage() {
                 status: selectedSanctionApp.status,
                 appliedOn: selectedSanctionApp.submitted_at,
                 contactDuringLeave: selectedSanctionApp.contact_during_leave || undefined,
+                approvalsHistory: selectedSanctionApp.approvals,
                 avatarUrl: profile?.avatar_url || undefined,
                 facultySignatureUrl: profile?.signature_url || undefined,
               }}

@@ -48,6 +48,8 @@ export default function FacultyApplicationDetailsPage() {
   const [errorState, setErrorState] = useState<string | null>(null);
   const [isSanctionSlipOpen, setIsSanctionSlipOpen] = useState(false);
   const [isPassSlipOpen, setIsPassSlipOpen] = useState(false);
+  const [attachmentMeta, setAttachmentMeta] = useState<{ fileName: string; size: number; mimeType: string } | null>(null);
+  const [downloadingAttachment, setDownloadingAttachment] = useState(false);
 
   // Clarification Response State
   const [clarificationMessage, setClarificationMessage] = useState('');
@@ -75,6 +77,18 @@ export default function FacultyApplicationDetailsPage() {
 
         if (appData) {
           setApplication(appData);
+          if (session?.access_token) {
+            fetch(`/api/faculty/leave/attachment?applicationId=${encodeURIComponent(applicationId)}&meta=1`, {
+              headers: { Authorization: `Bearer ${session.access_token}` },
+            })
+              .then((res) => res.json())
+              .then((metaData) => {
+                if (active && metaData?.success && metaData?.exists && metaData?.attachment) {
+                  setAttachmentMeta(metaData.attachment);
+                }
+              })
+              .catch(() => {});
+          }
         } else {
           setErrorState('Leave application record not found or access restricted to the applicant.');
         }
@@ -91,7 +105,7 @@ export default function FacultyApplicationDetailsPage() {
     return () => {
       active = false;
     };
-  }, [user?.id, applicationId]);
+  }, [user?.id, applicationId, session?.access_token]);
 
   const facultyDisplayName = profile?.name || user?.email?.split('@')[0] || 'Academic Faculty';
   const facultyDesignation = profile?.designation || 'Assistant Professor';
@@ -266,7 +280,7 @@ export default function FacultyApplicationDetailsPage() {
                   <div className="bg-slate-50/90 p-4 rounded-xl border border-slate-200">
                     <span className="text-slate-600 block text-[11px] font-bold uppercase tracking-wider">Requested Period</span>
                     <span className="font-mono font-bold text-slate-900 mt-1 block">
-                      {application.from_date} <span className="text-slate-400">→</span> {application.to_date}
+                      {application.from_date} <span className="text-slate-600">→</span> {application.to_date}
                     </span>
                     <span className="text-xs text-blue-900 font-bold mt-1 block flex items-center gap-1">
                       <Calendar className="w-3.5 h-3.5" />
@@ -316,6 +330,50 @@ export default function FacultyApplicationDetailsPage() {
                       </span>
                       <div className="bg-slate-50/90 p-3 rounded-xl border border-slate-200 text-slate-900 font-mono text-xs font-medium">
                         {application.contact_during_leave}
+                      </div>
+                    </div>
+                  )}
+
+                  {attachmentMeta && (
+                    <div>
+                      <span className="font-bold text-slate-800 uppercase tracking-wider block mb-1 flex items-center gap-1.5">
+                        <FileText className="w-3.5 h-3.5 text-blue-900" />
+                        Supporting Documentation
+                      </span>
+                      <div className="bg-slate-50/90 p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-3">
+                        <span className="font-mono text-xs text-slate-800 truncate">
+                          {attachmentMeta.fileName} ({Math.max(1, Math.round(attachmentMeta.size / 1024))} KB)
+                        </span>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={downloadingAttachment}
+                          onClick={async () => {
+                            if (!session?.access_token) return;
+                            setDownloadingAttachment(true);
+                            try {
+                              const res = await fetch(
+                                `/api/faculty/leave/attachment?applicationId=${encodeURIComponent(application.id)}&download=1`,
+                                { headers: { Authorization: `Bearer ${session.access_token}` } }
+                              );
+                              if (!res.ok) return;
+                              const blob = await res.blob();
+                              const url = URL.createObjectURL(blob);
+                              const link = document.createElement('a');
+                              link.href = url;
+                              link.download = attachmentMeta.fileName;
+                              document.body.appendChild(link);
+                              link.click();
+                              link.remove();
+                              URL.revokeObjectURL(url);
+                            } finally {
+                              setDownloadingAttachment(false);
+                            }
+                          }}
+                        >
+                          {downloadingAttachment ? 'Downloading...' : 'Download Attachment'}
+                        </Button>
                       </div>
                     </div>
                   )}
@@ -540,6 +598,7 @@ export default function FacultyApplicationDetailsPage() {
                 appliedOn: application.submitted_at,
                 hodComment: latestHodRemark,
                 contactDuringLeave: application.contact_during_leave || undefined,
+                approvalsHistory: application.approvals,
                 avatarUrl: profile?.avatar_url || undefined,
                 facultySignatureUrl: profile?.signature_url || undefined,
               }}

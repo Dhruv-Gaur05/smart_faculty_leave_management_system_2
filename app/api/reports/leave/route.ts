@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getLeaveReportData, formatRecordsAsCsv } from '@/lib/reports/leaveReport';
 import { LeaveReportFilter } from '@/types';
-import { isServiceRoleConfigured, verifyRequestCaller } from '@/lib/supabase/server-admin';
+import { verifyRequestCaller } from '@/lib/supabase/server-admin';
 
 export async function GET(req: NextRequest) {
   try {
@@ -9,40 +9,42 @@ export async function GET(req: NextRequest) {
 
     let enforcedDepartmentId = searchParams.get('departmentId') || 'all';
 
-    if (isServiceRoleConfigured()) {
-      const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
-      if (!caller || authError) {
-        return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
-      }
-      if (caller.profile.role !== 'admin' && caller.profile.role !== 'hod') {
-        return NextResponse.json(
-          { success: false, error: 'Forbidden: Only Administrators and HODs can access institutional leave reports.' },
-          { status: 403 }
-        );
-      }
-      // Strictly scope HODs to their own assigned department
-      if (caller.profile.role === 'hod') {
-        if (!caller.profile.department_id) {
-          return NextResponse.json({
-            success: true,
-            count: 0,
-            records: [],
-            stats: {
-              totalApplications: 0,
-              approvedCount: 0,
-              rejectedCount: 0,
-              pendingCount: 0,
-              clarificationCount: 0,
-              totalLeaveDays: 0,
-              totalWorkingDays: 0,
-              categoryBreakdown: {},
-              departmentBreakdown: {},
-            },
-          });
-        }
-        enforcedDepartmentId = caller.profile.department_id;
-      }
+    const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
+    if (!caller || authError) {
+      return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
     }
+    if (caller.profile.role !== 'admin' && caller.profile.role !== 'hod') {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Only Administrators and HODs can access institutional leave reports.' },
+        { status: 403 }
+      );
+    }
+    // Strictly scope HODs to their own assigned department
+    if (caller.profile.role === 'hod') {
+      if (!caller.profile.department_id) {
+        return NextResponse.json({
+          success: true,
+          count: 0,
+          records: [],
+          stats: {
+            totalApplications: 0,
+            approvedCount: 0,
+            rejectedCount: 0,
+            pendingCount: 0,
+            clarificationCount: 0,
+            totalLeaveDays: 0,
+            totalWorkingDays: 0,
+            categoryBreakdown: {},
+            departmentBreakdown: {},
+          },
+        });
+      }
+      enforcedDepartmentId = caller.profile.department_id;
+    }
+
+    const authHeader = req.headers.get('authorization') || '';
+    const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : undefined;
+    const departmentName = searchParams.get('departmentName') || undefined;
 
     const filters: LeaveReportFilter = {
       year: searchParams.get('year') || 'all',
@@ -54,7 +56,7 @@ export async function GET(req: NextRequest) {
 
     const format = searchParams.get('format') || 'json';
 
-    const { records, stats } = await getLeaveReportData(filters);
+    const { records, stats } = await getLeaveReportData(filters, bearerToken, departmentName);
 
     if (format === 'csv') {
       const yearLabel = filters.year && filters.year !== 'all' ? filters.year : 'AllYears';

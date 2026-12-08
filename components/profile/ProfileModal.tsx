@@ -254,10 +254,27 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     }
   };
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Faculty Profile and Digital Signature"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs animate-in fade-in duration-150"
+    >
       <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-6 py-4 bg-gradient-to-r from-blue-950 via-slate-900 to-blue-900 text-white flex items-center justify-between border-b border-slate-800">
@@ -275,8 +292,10 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+            aria-label="Close Profile Modal"
+            className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -592,7 +611,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
                     onChange={handleSignatureFileUpload}
                     className="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-blue-50 file:text-blue-900 hover:file:bg-blue-100 cursor-pointer"
                   />
-                  <span className="text-[11px] text-slate-400">PNG with transparent background recommended</span>
+                  <span className="text-[11px] text-slate-600">PNG with transparent background recommended</span>
                 </div>
               </div>
             </div>
@@ -600,7 +619,7 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
 
           {/* Footer Actions */}
           <div className="pt-4 border-t border-slate-200 flex items-center justify-between">
-            <span className="text-[11px] text-slate-500 font-mono">
+            <span className="text-[11px] text-slate-600 font-mono">
               BTU Identity Governance Protocol
             </span>
             <div className="flex space-x-2">

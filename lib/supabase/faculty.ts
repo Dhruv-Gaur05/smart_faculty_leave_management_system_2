@@ -85,9 +85,17 @@ export const ANNUAL_LEAVE_QUOTAS: Record<string, { total: number; border: string
  */
 export function computeFacultyLeaveBalances(
   leaveTypes: LeaveTypeRow[],
-  applications: DetailedLeaveApplication[]
+  applications: DetailedLeaveApplication[],
+  targetYear: number = new Date().getFullYear()
 ): FacultyLeaveBalanceItem[] {
   const typesToUse = leaveTypes && leaveTypes.length > 0 ? leaveTypes : DEFAULT_LEAVE_TYPES;
+  const yearPrefix = `${targetYear}-`;
+
+  const scopedApplications = (applications || []).filter((app) => {
+    const dateRef = app.from_date || app.submitted_at || '';
+    if (!dateRef) return true;
+    return dateRef.startsWith(yearPrefix);
+  });
 
   return typesToUse.map((lt) => {
     const quotaInfo = ANNUAL_LEAVE_QUOTAS[lt.name] || {
@@ -96,8 +104,8 @@ export function computeFacultyLeaveBalances(
       shortCode: lt.name.replace(/[^A-Z]/g, '').slice(0, 3) || 'LV',
     };
 
-    // Only approved leaves count as consumed
-    const usedDays = (applications || [])
+    // Only approved leaves in the active year count as consumed
+    const usedDays = scopedApplications
       .filter((app) => {
         if (app.status !== 'approved') return false;
         return app.leave_type_id === lt.id || app.leave_type?.name === lt.name;
@@ -105,7 +113,7 @@ export function computeFacultyLeaveBalances(
       .reduce((sum, app) => sum + Number(app.days || 0), 0);
 
     // Leaves currently in review
-    const pendingDays = (applications || [])
+    const pendingDays = scopedApplications
       .filter((app) => {
         if (app.status !== 'pending' && app.status !== 'clarification') return false;
         return app.leave_type_id === lt.id || app.leave_type?.name === lt.name;
@@ -340,6 +348,12 @@ export async function submitLeaveApplication(params: {
   }
   if (new Date(params.toDate) < new Date(params.fromDate)) {
     return { data: null, error: new Error('Concluded date cannot be earlier than start date.') };
+  }
+  if (!params.reason || params.reason.trim().length === 0) {
+    return { data: null, error: new Error('Academic reason / justification is required.') };
+  }
+  if (params.reason.trim().length > 1000) {
+    return { data: null, error: new Error('Reason cannot exceed 1000 characters.') };
   }
 
   // 2. Strict Quota Limit Verification against real-time balances

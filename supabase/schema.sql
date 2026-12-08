@@ -193,7 +193,14 @@ DROP POLICY IF EXISTS "Allow authenticated users to read profiles" ON profiles;
 CREATE POLICY "Allow authenticated users to read profiles"
 ON profiles FOR SELECT
 TO authenticated
-USING (true);
+USING (
+    id = auth.uid()
+    OR get_current_user_role() = 'admin'
+    OR (
+        get_current_user_role() = 'hod'
+        AND department_id = get_current_user_department()
+    )
+);
 
 DROP POLICY IF EXISTS "Allow users to update own profile" ON profiles;
 CREATE POLICY "Allow users to update own profile"

@@ -114,9 +114,9 @@ function LoginForm() {
           <div className="w-14 h-14 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center mx-auto mb-3 text-amber-300 shadow-xs">
             <GraduationCap className="w-8 h-8" />
           </div>
-          <h2 className="text-xl sm:text-2xl font-bold uppercase tracking-wider font-serif">
+          <h1 className="text-xl sm:text-2xl font-bold uppercase tracking-wider font-serif">
             Central Authentication Portal
-          </h2>
+          </h1>
           <p className="text-xs sm:text-sm text-blue-200 mt-1 font-medium">
             Academic Staff &amp; Faculty Single Sign-On (SSO)
           </p>
@@ -143,13 +143,13 @@ function LoginForm() {
 
         <div className="p-6 space-y-6">
           {/* Quick-Fill Test Accounts for Instant Testing */}
-          <div className="bg-slate-50 border border-slate-200 p-3">
+          <div className="bg-slate-50 border border-slate-200 p-3 rounded-xl">
             <div className="flex items-center justify-between mb-2">
-              <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider flex items-center gap-1">
+              <span className="text-[11px] font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1">
                 <KeyRound className="w-3.5 h-3.5 text-blue-900" />
                 Quick-Test Credentials:
               </span>
-              <span className="text-[10px] text-slate-500 font-mono">Click to autofill</span>
+              <span className="text-[10px] text-slate-600 font-mono">Click to autofill</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
@@ -217,11 +217,13 @@ function LoginForm() {
           {/* Login Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+              <label htmlFor="login-email" className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
                 Institutional Email Address <span className="text-rose-600">*</span>
               </label>
               <div className="relative">
                 <input
+                  id="login-email"
+                  name="email"
                   type="email"
                   required
                   autoComplete="email"
@@ -237,7 +239,7 @@ function LoginForm() {
 
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider">
+                <label htmlFor="login-password" className="block text-xs font-bold text-slate-800 uppercase tracking-wider">
                   Account Password <span className="text-rose-600">*</span>
                 </label>
                 <Link
@@ -249,6 +251,8 @@ function LoginForm() {
               </div>
               <div className="relative">
                 <input
+                  id="login-password"
+                  name="password"
                   type={showPassword ? 'text' : 'password'}
                   required
                   autoComplete="current-password"
@@ -256,13 +260,13 @@ function LoginForm() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={isSubmitting}
-                  className="w-full pl-9 pr-10 py-2.5 text-xs bg-white text-slate-900 border border-slate-300 focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 rounded-lg disabled:bg-slate-100 font-medium placeholder:text-slate-500 shadow-2xs"
+                  className="w-full pl-9 pr-11 py-2.5 text-xs bg-white text-slate-900 border border-slate-300 focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 rounded-lg disabled:bg-slate-100 font-medium placeholder:text-slate-500 shadow-2xs"
                 />
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-3 text-slate-400 hover:text-slate-700 focus:outline-none cursor-pointer"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-2 text-slate-600 hover:text-slate-900 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-200 cursor-pointer"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -298,21 +302,21 @@ function LoginForm() {
               <span>Role-Based Portal Access Guide:</span>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 text-center text-[10px]">
-              <div className="bg-slate-50 border border-slate-200 p-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-center text-[10px]">
+              <div className="bg-slate-50 border border-slate-200 p-2 rounded-lg">
                 <span className="font-bold text-slate-800 block">Faculty</span>
-                <span className="text-slate-500 font-mono text-[9px] block">/faculty/dashboard</span>
-                <span className="text-slate-600 mt-1 block">Apply &amp; track leaves</span>
+                <span className="text-slate-600 font-mono text-[9px] block">/faculty/dashboard</span>
+                <span className="text-slate-700 mt-1 block">Apply &amp; track leaves</span>
               </div>
-              <div className="bg-slate-50 border border-slate-200 p-2">
+              <div className="bg-slate-50 border border-slate-200 p-2 rounded-lg">
                 <span className="font-bold text-slate-800 block">HOD</span>
-                <span className="text-slate-500 font-mono text-[9px] block">/hod/dashboard</span>
-                <span className="text-slate-600 mt-1 block">Review &amp; approve</span>
+                <span className="text-slate-600 font-mono text-[9px] block">/hod/dashboard</span>
+                <span className="text-slate-700 mt-1 block">Review &amp; approve</span>
               </div>
-              <div className="bg-slate-50 border border-slate-200 p-2">
+              <div className="bg-slate-50 border border-slate-200 p-2 rounded-lg">
                 <span className="font-bold text-slate-800 block">Admin</span>
-                <span className="text-slate-500 font-mono text-[9px] block">/admin/dashboard</span>
-                <span className="text-slate-600 mt-1 block">Institutional control</span>
+                <span className="text-slate-600 font-mono text-[9px] block">/admin/dashboard</span>
+                <span className="text-slate-700 mt-1 block">Institutional control</span>
               </div>
             </div>
 

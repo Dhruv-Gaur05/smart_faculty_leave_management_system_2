@@ -4,6 +4,7 @@ import {
   isServiceRoleConfigured,
   verifyRequestCaller,
 } from '@/lib/supabase/server-admin';
+import { applyRateLimit } from '@/lib/security/rateLimit';
 
 interface CreateUserBody {
   name?: string;
@@ -19,7 +20,14 @@ interface CreateUserBody {
  * GET /api/users/create
  * Returns whether server-side user provisioning (SUPABASE_SERVICE_ROLE_KEY) is active.
  */
-export async function GET() {
+export async function GET(request: Request) {
+  const { caller, error: authError, status: authStatus } = await verifyRequestCaller(request);
+  if (!caller || authError) {
+    return NextResponse.json({ error: authError || 'Unauthorized' }, { status: authStatus });
+  }
+  if (caller.profile.role !== 'admin' && caller.profile.role !== 'hod') {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
   return NextResponse.json({
     serviceRoleConfigured: isServiceRoleConfigured(),
   });
@@ -46,6 +54,14 @@ export async function POST(request: Request) {
         { status: 403 }
       );
     }
+
+    const limited = applyRateLimit(request, {
+      scope: 'users-create',
+      maxRequests: 20,
+      windowMs: 60_000,
+      subjectKey: caller.userId,
+    });
+    if (limited) return limited;
 
     // 2. Parse & validate request body
     let body: CreateUserBody;

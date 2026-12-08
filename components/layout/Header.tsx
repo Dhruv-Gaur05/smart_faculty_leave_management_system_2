@@ -22,7 +22,7 @@ import {
 export const Header: React.FC = () => {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, profile, role, signOut } = useAuth();
+  const { user, profile, role, loading, signOut } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
 
@@ -38,12 +38,17 @@ export const Header: React.FC = () => {
     }
   };
 
-  const navLinks = [
-    { name: 'Portal Home', href: '/', icon: GraduationCap },
-    { name: 'Faculty Portal', href: '/faculty/dashboard', icon: LayoutDashboard },
-    { name: 'HOD Portal', href: '/hod/dashboard', icon: UserCheck },
-    { name: 'Admin Portal', href: '/admin/dashboard', icon: ShieldCheck },
+  const allPortalLinks = [
+    { name: 'Portal Home', href: '/', icon: GraduationCap, roles: null },
+    { name: 'Faculty Portal', href: '/faculty/dashboard', icon: LayoutDashboard, roles: ['faculty'] },
+    { name: 'HOD Portal', href: '/hod/dashboard', icon: UserCheck, roles: ['hod'] },
+    { name: 'Admin Portal', href: '/admin/dashboard', icon: ShieldCheck, roles: ['admin'] },
   ];
+
+  // When authenticated, scope navigation to the user's authorized portal (avoid confusing inaccessible links)
+  const navLinks = user && role
+    ? allPortalLinks.filter((l) => !l.roles || l.roles.includes(role))
+    : allPortalLinks;
 
   const handleLogout = async () => {
     await signOut();
@@ -51,6 +56,7 @@ export const Header: React.FC = () => {
   };
 
   return (
+    <>
     <header className="bg-slate-950 text-white border-b-2 border-amber-500 shadow-lg">
       {/* Top Academic Strip */}
       <div className="bg-slate-900/90 text-slate-300 text-xs py-1.5 px-4 sm:px-6 border-b border-slate-800">
@@ -60,13 +66,13 @@ export const Header: React.FC = () => {
             <span className="uppercase font-semibold text-slate-200">Bikaner Technical University (BTU) Academic Portal</span>
           </div>
           <div className="hidden sm:flex items-center space-x-4 text-slate-300 text-xs">
-            <span className="bg-slate-800/80 px-2 py-0.5 rounded text-slate-300 border border-slate-700/50">
+            <span className="bg-slate-800/80 px-2 py-0.5 rounded text-slate-300 border border-slate-700/50 whitespace-nowrap">
               Academic Session 2026 – 2027
             </span>
-            {user && (
-              <span className="text-emerald-400 font-mono font-medium flex items-center gap-1.5 bg-emerald-950/50 px-2 py-0.5 rounded border border-emerald-800/40 text-xs">
+            {user && !loading && profile && (
+              <span className="text-emerald-400 font-mono font-medium flex items-center gap-1.5 bg-emerald-950/50 px-2 py-0.5 rounded border border-emerald-800/40 text-xs whitespace-nowrap">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                {profile?.name || user.email} ({role?.toUpperCase() || 'STAFF'})
+                {profile.name} ({role?.toUpperCase()})
               </span>
             )}
           </div>
@@ -74,26 +80,26 @@ export const Header: React.FC = () => {
       </div>
 
       {/* Main Header Banner */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between">
-        <Link href="/" className="flex items-center space-x-3 group">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3">
+        <Link href="/" className="flex items-center space-x-3 group min-w-0 flex-1 lg:flex-initial lg:shrink-0">
           {/* Official BTU Crest */}
-          <div className="w-11 h-11 rounded-xl bg-white border border-amber-400/60 shadow-sm flex items-center justify-center p-1 group-hover:scale-105 transition-transform shrink-0">
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white border border-amber-400/60 shadow-sm flex items-center justify-center p-1 group-hover:scale-105 transition-transform shrink-0">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/btu-logo.png" alt="BTU Emblem" className="w-full h-full object-contain" />
           </div>
-          <div>
-            <h1 className="text-base sm:text-lg font-bold tracking-tight text-white uppercase font-serif flex items-center gap-2">
-              <span>Bikaner Technical University</span>
-            </h1>
-            <p className="text-[11px] sm:text-xs text-amber-300 font-medium tracking-wide">
+          <div className="min-w-0">
+            <span className="block text-sm sm:text-lg font-bold tracking-tight text-white uppercase font-serif truncate sm:whitespace-nowrap">
+              Bikaner Technical University
+            </span>
+            <p className="text-[11px] sm:text-xs text-amber-300 font-medium tracking-wide truncate">
               Faculty Leave Management &amp; Academic Governance System
             </p>
           </div>
         </Link>
 
         {/* Desktop Navigation Links */}
-        <div className="hidden lg:flex items-center space-x-2">
-          <nav className="flex items-center space-x-1 mr-2">
+        <div className="hidden lg:flex items-center space-x-1.5 shrink-0">
+          <nav aria-label="Main navigation" className="flex items-center space-x-1 mr-1">
             {navLinks.map((link) => {
               const Icon = link.icon;
               const isActive = pathname === link.href;
@@ -101,12 +107,12 @@ export const Header: React.FC = () => {
                 <Link
                   key={link.href}
                   href={link.href}
-                  className={`flex items-center space-x-1.5 px-3 py-2 text-xs font-semibold uppercase tracking-wider rounded-lg transition-all ${isActive
+                  className={`flex items-center space-x-1.5 px-2.5 py-2 text-xs font-semibold uppercase tracking-wide rounded-lg transition-all whitespace-nowrap ${isActive
                       ? 'bg-blue-800/90 text-white shadow-xs border border-blue-600/60'
                       : 'text-slate-300 hover:bg-slate-800 hover:text-white'
                     }`}
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{link.name}</span>
                 </Link>
               );
@@ -115,36 +121,41 @@ export const Header: React.FC = () => {
 
           {/* Notification Bell */}
           {user && (
-            <div className="mr-2">
+            <div className="mr-1.5">
               <NotificationBell />
             </div>
           )}
 
           {/* User Auth Action in Header */}
           {user ? (
-            <div className="flex items-center space-x-2 pl-3 border-l border-slate-800">
+            <div className="flex items-center space-x-2 pl-2.5 border-l border-slate-800">
               <Link
                 href={getDashboardPath()}
-                className="flex items-center space-x-2 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700/80 rounded-lg text-xs font-medium text-white transition-colors"
+                className="flex items-center space-x-2 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700/80 rounded-lg text-xs font-medium text-white transition-colors whitespace-nowrap"
               >
-                <User className="w-3.5 h-3.5 text-blue-400" />
-                <span className="max-w-[130px] truncate font-medium">{profile?.name || user.email}</span>
-                <span className="text-[10px] uppercase font-bold bg-amber-500/20 border border-amber-500/40 text-amber-300 px-1.5 py-0.5 rounded ml-1 font-mono">
-                  {role || 'Staff'}
+                <User className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                <span className="max-w-[130px] truncate font-medium">
+                  {profile?.name || (loading ? 'Loading...' : user.email)}
                 </span>
+                {role && (
+                  <span className="text-[10px] uppercase font-bold bg-amber-500/20 border border-amber-500/40 text-amber-300 px-1.5 py-0.5 rounded ml-1 font-mono">
+                    {role}
+                  </span>
+                )}
               </Link>
               <button
                 type="button"
                 onClick={() => setProfileModalOpen(true)}
-                className="flex items-center space-x-1.5 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-amber-300 hover:text-white border border-slate-700/80 rounded-lg text-xs font-medium transition-colors cursor-pointer"
+                className="flex items-center space-x-1.5 px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-amber-300 hover:text-white border border-slate-700/80 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
                 title="Edit Profile, Contact & Digital Signature"
               >
                 <PenTool className="w-3.5 h-3.5 text-amber-400" />
                 <span className="hidden xl:inline">Profile &amp; Sign</span>
               </button>
               <button
+                type="button"
                 onClick={handleLogout}
-                className="flex items-center space-x-1 px-3 py-1.5 bg-rose-950/80 hover:bg-rose-900 text-rose-200 hover:text-white text-xs font-medium border border-rose-800/60 rounded-lg transition-colors cursor-pointer"
+                className="flex items-center space-x-1 px-2.5 py-1.5 bg-rose-950/80 hover:bg-rose-900 text-rose-200 hover:text-white text-xs font-medium border border-rose-800/60 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
                 title="Sign out of portal"
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -154,7 +165,7 @@ export const Header: React.FC = () => {
           ) : (
             <Link
               href="/login"
-              className="flex items-center space-x-1.5 px-4 py-2 bg-gradient-to-r from-blue-700 to-blue-800 hover:from-blue-600 hover:to-blue-700 text-white text-xs font-bold uppercase tracking-wider rounded-lg shadow-sm border border-blue-500/40 transition-all"
+              className="flex items-center space-x-1.5 px-4 py-2 bg-gradient-to-r from-blue-700 to-blue-800 hover:from-blue-600 hover:to-blue-700 text-white text-xs font-bold uppercase tracking-wider rounded-lg shadow-sm border border-blue-500/40 transition-all whitespace-nowrap"
             >
               <LogIn className="w-4 h-4" />
               <span>Portal Login</span>
@@ -236,16 +247,16 @@ export const Header: React.FC = () => {
           </div>
         </div>
       )}
+    </header>
 
-      {/* Profile & Signature Modal */}
+      {/* Profile & Signature Modal (rendered outside <header> landmark) */}
       <ProfileModal
         isOpen={profileModalOpen}
         onClose={() => setProfileModalOpen(false)}
         onProfileUpdated={() => {
-          // Trigger route refresh to reflect profile changes if needed
           router.refresh();
         }}
       />
-    </header>
+    </>
   );
 };

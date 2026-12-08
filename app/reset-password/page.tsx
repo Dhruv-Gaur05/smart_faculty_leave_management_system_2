@@ -153,9 +153,9 @@ function ResetPasswordForm() {
           <div className="w-13 h-13 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center mx-auto mb-3 text-amber-300 shadow-xs">
             <KeyRound className="w-7 h-7" />
           </div>
-          <h2 className="text-lg font-bold uppercase tracking-wider font-serif">
+          <h1 className="text-lg font-bold uppercase tracking-wider font-serif">
             Generate &amp; Reset Password
-          </h2>
+          </h1>
           <p className="text-xs text-blue-200 mt-1">
             Set or auto-generate a secure password for your institutional profile
           </p>
@@ -191,9 +191,9 @@ function ResetPasswordForm() {
                   <Sparkles className="w-4 h-4 text-amber-300" />
                 </div>
                 <div>
-                  <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+                  <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
                     Strong Password Generator
-                  </h4>
+                  </h2>
                   <p className="text-[11px] text-slate-600">
                     Auto-creates an institutional-grade 10-character secure password
                   </p>
@@ -222,13 +222,16 @@ function ResetPasswordForm() {
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Registered Email */}
             <div>
-              <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+              <label htmlFor="reset-email" className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
                 Registered Institutional Email <span className="text-rose-600">*</span>
               </label>
               <div className="relative">
                 <input
+                  id="reset-email"
+                  name="email"
                   type="email"
                   required
+                  autoComplete="email"
                   placeholder="name@university.edu"
                   value={email}
                   onChange={(e) => setInputEmail(e.target.value)}
@@ -247,7 +250,7 @@ function ResetPasswordForm() {
             {/* New Password */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider">
+                <label htmlFor="reset-new-password" className="block text-xs font-bold text-slate-800 uppercase tracking-wider">
                   New Password <span className="text-rose-600">*</span>
                 </label>
                 {password && (
@@ -262,19 +265,22 @@ function ResetPasswordForm() {
               </div>
               <div className="relative">
                 <input
+                  id="reset-new-password"
+                  name="password"
                   type={showPassword ? 'text' : 'password'}
                   required
+                  autoComplete="new-password"
                   placeholder="Enter or generate new password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   disabled={submitting}
-                  className="w-full pl-9 pr-10 py-2.5 text-xs bg-white text-slate-900 border border-slate-300 focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 rounded-lg disabled:bg-slate-100 font-mono font-medium placeholder:font-sans placeholder:text-slate-500 shadow-2xs"
+                  className="w-full pl-9 pr-11 py-2.5 text-xs bg-white text-slate-900 border border-slate-300 focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 rounded-lg disabled:bg-slate-100 font-mono font-medium placeholder:font-sans placeholder:text-slate-500 shadow-2xs"
                 />
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-3 text-slate-400 hover:text-slate-700 focus:outline-none cursor-pointer"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-2 text-slate-600 hover:text-slate-900 rounded-md focus:outline-none cursor-pointer"
                   aria-label={showPassword ? 'Hide password' : 'Show password'}
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -305,13 +311,16 @@ function ResetPasswordForm() {
 
             {/* Confirm New Password */}
             <div>
-              <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+              <label htmlFor="reset-confirm-password" className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
                 Confirm New Password <span className="text-rose-600">*</span>
               </label>
               <div className="relative">
                 <input
+                  id="reset-confirm-password"
+                  name="confirmPassword"
                   type={showPassword ? 'text' : 'password'}
                   required
+                  autoComplete="new-password"
                   placeholder="Re-enter your new password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}

@@ -140,7 +140,7 @@ export default function AdminPortalPage() {
         getAdminSystemStats(),
         getAllStaffMembers(),
         getSystemAdministrators(activeToken),
-        checkUserProvisioningStatus(),
+        checkUserProvisioningStatus(activeToken),
       ]);
       setDepartments(liveDepts);
       setStats(systemStats);
@@ -155,6 +155,7 @@ export default function AdminPortalPage() {
   };
 
   useEffect(() => {
+    if (isLiveSupabase && !session?.access_token) return;
     let active = true;
     const activeToken = session?.access_token;
     Promise.all([
@@ -162,7 +163,7 @@ export default function AdminPortalPage() {
       getAdminSystemStats(),
       getAllStaffMembers(),
       getSystemAdministrators(activeToken),
-      checkUserProvisioningStatus(),
+      checkUserProvisioningStatus(activeToken),
     ])
       .then(([liveDepts, systemStats, allStaff, liveAdmins, apiReady]) => {
         if (!active) return;
@@ -181,7 +182,7 @@ export default function AdminPortalPage() {
     return () => {
       active = false;
     };
-  }, [session?.access_token]);
+  }, [isLiveSupabase, session?.access_token]);
 
   const handleCreateDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -419,16 +420,16 @@ export default function AdminPortalPage() {
           designation={adminDisplayDesig}
         />
 
-        <div className="flex-1 space-y-6">
+        <div className="flex-1 min-w-0 space-y-6">
           {/* Admin Header Banner */}
           <div className="bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 text-white p-6 rounded-2xl border-l-8 border-amber-500 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
             <div>
               <span className="text-[10px] font-bold uppercase tracking-widest text-amber-300 bg-amber-500/20 px-2.5 py-0.5 rounded-full border border-amber-400/30 inline-block mb-1.5 font-mono">
                 Central System Administration
               </span>
-              <h2 className="text-xl sm:text-2xl font-bold uppercase font-serif tracking-wide text-white">
+              <h1 className="text-xl sm:text-2xl font-bold uppercase font-serif tracking-wide text-white">
                 {adminDisplayName}
-              </h2>
+              </h1>
               <p className="text-xs text-blue-200/90 mt-0.5 font-medium">
                 {adminDisplayDesig}
               </p>
@@ -919,9 +920,11 @@ export default function AdminPortalPage() {
 
                   <div className="flex flex-col sm:flex-row gap-2 flex-1 lg:max-w-md">
                     <select
+                      id="admin-staff-dept-filter"
+                      aria-label="Filter staff directory by department"
                       value={staffDeptFilter}
                       onChange={(e) => setStaffDeptFilter(e.target.value)}
-                      className="py-2 px-3 text-xs border border-slate-300 bg-white text-slate-900 rounded-lg focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 font-medium shadow-2xs"
+                      className="py-2 px-3 text-xs border border-slate-300 bg-white text-slate-900 rounded-lg focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 font-medium shadow-2xs truncate max-w-full sm:max-w-[200px]"
                     >
                       <option value="all">All Departments</option>
                       {departments.map((d) => (
@@ -970,15 +973,15 @@ export default function AdminPortalPage() {
                       <tbody className="divide-y divide-slate-150">
                         {filteredStaff.map((member) => (
                           <tr key={member.id} className="hover:bg-blue-50/30 transition-colors">
-                            <td className="py-3 px-3.5 font-mono font-bold text-slate-900">
+                            <td className="py-3 px-3.5 font-mono font-bold text-slate-900 whitespace-nowrap">
                               {member.employee_id}
                             </td>
                             <td className="py-3 px-3.5 font-semibold text-slate-900">
                               {member.name}
                             </td>
-                            <td className="py-3 px-3.5">
+                            <td className="py-3 px-3.5 whitespace-nowrap">
                               <span
-                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold uppercase rounded-full border ${
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 text-[10px] font-bold uppercase rounded-full border whitespace-nowrap ${
                                   member.role === 'admin'
                                     ? 'bg-blue-950 text-amber-300 border-amber-400/50 shadow-2xs'
                                     : member.role === 'hod'
@@ -1041,6 +1044,52 @@ export default function AdminPortalPage() {
                     </table>
                   </div>
                 )}
+              </div>
+            </Card>
+          </div>
+          {/* Portal Governance & System Audit Status */}
+          <div id="audit">
+            <Card
+              title="Portal Governance & System Audit Summary"
+              subtitle="Live institutional security posture, database connectivity, and access audit logs"
+            >
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Authentication &amp; Database
+                  </span>
+                  <div className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
+                    <span>{stats.databaseStatus}</span>
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    Role-based access control active across Faculty, HOD, and Admin portals.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    User Provisioning Service
+                  </span>
+                  <div className="font-bold text-slate-900">
+                    {provisioningReady ? 'Service Role Connected' : 'Session-Scoped Auth Active'}
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    {administrators.length} active administrator(s) and {departments.length} academic department(s) governed.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Active Leave Compliance
+                  </span>
+                  <div className="font-bold text-slate-900 font-mono">
+                    {stats.activeLeavesToday} Active Leave(s) Today
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    Calendar holiday deduction and digital signature audit logs synchronized.
+                  </p>
+                </div>
               </div>
             </Card>
           </div>
@@ -1124,15 +1173,17 @@ export default function AdminPortalPage() {
           {/* Option 1: Select an Existing Staff Member */}
           <form onSubmit={handleConfirmAssignHod} className="space-y-4">
             <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 space-y-3">
-              <label className="block text-xs font-bold text-slate-900 uppercase tracking-wider">
+              <label htmlFor="admin-appoint-hod-select" className="block text-xs font-bold text-slate-900 uppercase tracking-wider">
                 Option A: Appoint from Existing Staff Roster
               </label>
-              <p className="text-[11px] text-slate-600">
+              <p className="text-[11px] text-slate-700">
                 Select an existing HOD or faculty member to appoint as Head of Department for{' '}
                 <strong>{targetAppointDept?.name}</strong>:
               </p>
 
               <select
+                id="admin-appoint-hod-select"
+                aria-label="Select existing staff member to appoint as HOD"
                 value={selectedHodCandidateId}
                 onChange={(e) => setSelectedHodCandidateId(e.target.value)}
                 className="w-full py-2.5 px-3 text-xs border border-slate-300 focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 rounded-lg bg-white text-slate-900 font-medium shadow-2xs"
@@ -1356,10 +1407,12 @@ export default function AdminPortalPage() {
           )}
 
           <div>
-            <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+            <label htmlFor="admin-promote-staff-select" className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
               Select Staff Member to Promote <span className="text-rose-600">*</span>
             </label>
             <select
+              id="admin-promote-staff-select"
+              aria-label="Select staff member to promote to System Administrator"
               value={selectedPromoteCandidateId}
               onChange={(e) => {
                 const id = e.target.value;

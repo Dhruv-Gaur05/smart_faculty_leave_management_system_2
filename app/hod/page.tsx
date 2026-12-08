@@ -107,13 +107,13 @@ export default function HodPortalPage() {
 
   const deptId = profile?.department_id || null;
 
-  const fetchHodPayload = async (targetDeptId: string | null) => {
+  const fetchHodPayload = async (targetDeptId: string | null, token?: string) => {
     const [liveApps, deptStats, deptMeta, facultyRoster, apiReady] = await Promise.all([
       getHodDepartmentApplications(targetDeptId),
       getDepartmentStats(targetDeptId),
       getHodDepartmentInfo(targetDeptId),
       getHodDepartmentFaculty(targetDeptId),
-      checkUserProvisioningStatus(),
+      checkUserProvisioningStatus(token),
     ]);
     return { liveApps, deptStats, deptMeta, facultyRoster, apiReady };
   };
@@ -121,7 +121,10 @@ export default function HodPortalPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const { liveApps, deptStats, deptMeta, facultyRoster, apiReady } = await fetchHodPayload(deptId);
+      const { liveApps, deptStats, deptMeta, facultyRoster, apiReady } = await fetchHodPayload(
+        deptId,
+        session?.access_token
+      );
 
       if (!isLiveSupabase && liveApps.length === 0) {
         setRequests(initialPendingRequests);
@@ -144,8 +147,9 @@ export default function HodPortalPage() {
   };
 
   useEffect(() => {
+    if (isLiveSupabase && !session?.access_token) return;
     let active = true;
-    fetchHodPayload(deptId)
+    fetchHodPayload(deptId, session?.access_token)
       .then(({ liveApps, deptStats, deptMeta, facultyRoster, apiReady }) => {
         if (!active) return;
         if (!isLiveSupabase && liveApps.length === 0) {
@@ -170,7 +174,7 @@ export default function HodPortalPage() {
     return () => {
       active = false;
     };
-  }, [deptId, isLiveSupabase]);
+  }, [deptId, isLiveSupabase, session?.access_token]);
 
   const handleDecision = async (
     id: string,
@@ -244,16 +248,16 @@ export default function HodPortalPage() {
           designation={hodDisplayDesig}
         />
 
-        <div className="flex-1 space-y-6">
+        <div className="flex-1 min-w-0 space-y-6">
           {/* HOD Header Banner */}
           <div className="bg-gradient-to-r from-slate-950 via-blue-950 to-slate-900 text-white p-6 rounded-2xl border-l-8 border-amber-500 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
             <div>
               <span className="text-[10px] font-bold uppercase tracking-widest text-amber-300 bg-amber-500/20 px-2.5 py-0.5 rounded-full border border-amber-400/30 inline-block mb-1.5 font-mono">
                 Department Executive Control
               </span>
-              <h2 className="text-xl sm:text-2xl font-bold uppercase font-serif tracking-wide text-white">
+              <h1 className="text-xl sm:text-2xl font-bold uppercase font-serif tracking-wide text-white">
                 {hodDisplayName}
-              </h2>
+              </h1>
               <p className="text-xs text-blue-200/90 mt-0.5 font-medium">
                 {hodDisplayDesig} | {hodDisplayDept}
               </p>
@@ -280,7 +284,7 @@ export default function HodPortalPage() {
                   disabled={!profile?.department_id}
                   onClick={() => setIsAddFacultyOpen(true)}
                   title={!profile?.department_id ? 'Department must be assigned by Admin first' : 'Add faculty to your department'}
-                  className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold uppercase tracking-wider text-xs px-3.5 py-1.5 rounded-lg shadow-sm"
+                  className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold uppercase tracking-wider text-xs px-3.5 py-1.5 rounded-lg shadow-sm"
                 >
                   <UserPlus className="w-3.5 h-3.5 mr-1" /> Add Dept Faculty
                 </Button>
@@ -420,7 +424,7 @@ export default function HodPortalPage() {
               }
             >
               {loading ? (
-                <div className="py-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                <div className="min-h-[260px] py-8 text-center text-xs text-slate-600 flex items-center justify-center gap-2">
                   <Loader2 className="w-4 h-4 animate-spin text-blue-900" />
                   <span>Loading live applications from Supabase database...</span>
                 </div>
@@ -610,7 +614,7 @@ export default function HodPortalPage() {
                               variant="primary"
                               disabled={processingId === item.id}
                               onClick={() => handleDecision(item.id, 'Approved')}
-                              className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-lg"
+                              className="bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs rounded-lg"
                             >
                               {processingId === item.id ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -807,6 +811,7 @@ export default function HodPortalPage() {
             appliedOn: selectedSlipItem.appliedOn,
             hodComment: selectedSlipItem.hodComment,
             contactDuringLeave: selectedSlipItem.contactDuringLeave,
+            approvalsHistory: selectedSlipItem.approvalsHistory,
             hodSignatureUrl: profile?.signature_url || undefined,
           }}
         />

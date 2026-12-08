@@ -5,6 +5,7 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { AcademicHoliday } from '@/types';
 import { useAuth } from '@/lib/auth/AuthContext';
+import { extractPdfTextWithHindiOcr, OcrProgressUpdate } from '@/lib/calendar/pdfOcrClient';
 import {
   Calendar,
   UploadCloud,
@@ -14,7 +15,8 @@ import {
   AlertCircle,
   FileText,
   Search,
-  RefreshCw
+  RefreshCw,
+  ScanText
 } from 'lucide-react';
 
 export const AcademicCalendarManager: React.FC = () => {
@@ -27,6 +29,9 @@ export const AcademicCalendarManager: React.FC = () => {
 
   // PDF Upload & Extraction States
   const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState<OcrProgressUpdate | null>(null);
+  const [lastPdfFile, setLastPdfFile] = useState<File | null>(null);
+  const [usedOcrForLastPdf, setUsedOcrForLastPdf] = useState(false);
   const [extractedCandidates, setExtractedCandidates] = useState<Array<Omit<AcademicHoliday, 'id' | 'createdAt'>>>([]);
   const [selectedCandidates, setSelectedCandidates] = useState<boolean[]>([]);
   const [showReviewModal, setShowReviewModal] = useState(false);
@@ -79,6 +84,103 @@ export const AcademicCalendarManager: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    if (!showAddModal && !showReviewModal) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (showAddModal) setShowAddModal(false);
+        if (showReviewModal) setShowReviewModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [showAddModal, showReviewModal]);
+
+  // Helper: Run browser Hindi+English OCR on a PDF and parse extracted text via server
+  const runBrowserHindiOcr = async (
+    file: File,
+    fallbackCandidates: Array<Omit<AcademicHoliday, 'id' | 'createdAt'>> = []
+  ) => {
+    setUploadingPdf(true);
+    setOcrProgress({
+      stage: 'rendering',
+      progress: 5,
+      message: 'Preparing high-accuracy Hindi + English OCR...',
+    });
+
+    try {
+      const ocrText = await extractPdfTextWithHindiOcr(file, (update) => {
+        setOcrProgress(update);
+      });
+
+      const res = await fetch('/api/admin/calendar/parse-pdf', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
+        body: JSON.stringify({
+          text: ocrText,
+          fileName: file.name,
+        }),
+      });
+
+      const data = await res.json();
+      if (data.success && Array.isArray(data.extracted) && data.extracted.length > 0) {
+        // Merge OCR-extracted items with any text-layer dates so OCR never drops valid dates
+        const mergedByDate = new Map<string, Omit<AcademicHoliday, 'id' | 'createdAt'>>();
+        for (const item of fallbackCandidates) {
+          mergedByDate.set(item.date, item);
+        }
+        for (const ocrItem of data.extracted as Array<Omit<AcademicHoliday, 'id' | 'createdAt'>>) {
+          mergedByDate.set(ocrItem.date, ocrItem);
+        }
+        const mergedList = Array.from(mergedByDate.values()).sort((a, b) =>
+          a.date.localeCompare(b.date)
+        );
+
+        setExtractedCandidates(mergedList);
+        setSelectedCandidates(new Array(mergedList.length).fill(true));
+        setUsedOcrForLastPdf(true);
+        setShowReviewModal(true);
+        return;
+      }
+
+      if (fallbackCandidates.length > 0) {
+        setExtractedCandidates(fallbackCandidates);
+        setSelectedCandidates(new Array(fallbackCandidates.length).fill(true));
+        setUsedOcrForLastPdf(false);
+        setShowReviewModal(true);
+        setStatusMessage({
+          type: 'error',
+          text: 'OCR could not extract dates cleanly; showing raw PDF text-layer results for manual editing.',
+        });
+      } else {
+        setStatusMessage({
+          type: 'error',
+          text: data.error || 'No holiday dates could be detected from the PDF.',
+        });
+      }
+    } catch (ocrErr: unknown) {
+      if (fallbackCandidates.length > 0) {
+        setExtractedCandidates(fallbackCandidates);
+        setSelectedCandidates(new Array(fallbackCandidates.length).fill(true));
+        setUsedOcrForLastPdf(false);
+        setShowReviewModal(true);
+        setStatusMessage({
+          type: 'error',
+          text: 'Hindi OCR could not run in this browser/network; showing raw PDF text-layer results for editing.',
+        });
+      } else {
+        const msg = ocrErr instanceof Error ? ocrErr.message : 'Hindi OCR failed while reading PDF';
+        setStatusMessage({ type: 'error', text: msg });
+      }
+    } finally {
+      setOcrProgress(null);
+      setUploadingPdf(false);
+    }
+  };
+
   // Handle PDF file selection
   const handlePdfUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -89,9 +191,23 @@ export const AcademicCalendarManager: React.FC = () => {
       return;
     }
 
+    if (file.size === 0) {
+      setStatusMessage({ type: 'error', text: 'The selected PDF file is empty (0 bytes).' });
+      e.target.value = '';
+      return;
+    }
+
+    if (file.size > 10 * 1024 * 1024) {
+      setStatusMessage({ type: 'error', text: 'The selected PDF file exceeds the 10MB upload limit.' });
+      e.target.value = '';
+      return;
+    }
+
     setUploadingPdf(true);
     setStatusMessage(null);
     setUploadedFileName(file.name);
+    setLastPdfFile(file);
+    setUsedOcrForLastPdf(false);
 
     try {
       const formData = new FormData();
@@ -111,7 +227,17 @@ export const AcademicCalendarManager: React.FC = () => {
         return;
       }
 
-      if (!data.extracted || data.extracted.length === 0) {
+      const serverExtracted: Array<Omit<AcademicHoliday, 'id' | 'createdAt'>> = Array.isArray(data.extracted)
+        ? data.extracted
+        : [];
+
+      // If PDF is scanned OR has corrupted Hindi ToUnicode glyphs, automatically run visual Hindi+English OCR
+      if (data.needsOcr) {
+        await runBrowserHindiOcr(file, serverExtracted);
+        return;
+      }
+
+      if (serverExtracted.length === 0) {
         setStatusMessage({
           type: 'error',
           text: 'No holiday dates could be detected automatically. You can add them manually using the "Add Holiday" button.',
@@ -119,8 +245,8 @@ export const AcademicCalendarManager: React.FC = () => {
         return;
       }
 
-      setExtractedCandidates(data.extracted);
-      setSelectedCandidates(new Array(data.extracted.length).fill(true));
+      setExtractedCandidates(serverExtracted);
+      setSelectedCandidates(new Array(serverExtracted.length).fill(true));
       setShowReviewModal(true);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error communicating with PDF parsing service';
@@ -329,6 +455,25 @@ export const AcademicCalendarManager: React.FC = () => {
           </div>
         </div>
 
+        {/* OCR Progress Indicator */}
+        {ocrProgress && (
+          <div className="p-3.5 rounded-xl border border-blue-200 bg-blue-50/90 text-xs text-blue-950 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 font-semibold">
+                <ScanText className="w-4 h-4 text-blue-800 animate-pulse shrink-0" />
+                <span>{ocrProgress.message}</span>
+              </div>
+              <span className="font-mono font-bold text-blue-900">{ocrProgress.progress}%</span>
+            </div>
+            <div className="w-full h-1.5 bg-blue-200 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-blue-900 transition-all duration-300"
+                style={{ width: `${ocrProgress.progress}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         {/* Feedback alert */}
         {statusMessage && (
           <div
@@ -532,11 +677,30 @@ export const AcademicCalendarManager: React.FC = () => {
             </div>
 
             <div className="p-6 overflow-y-auto space-y-4 flex-1">
-              <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                <span>
-                  Found <strong className="text-slate-900">{extractedCandidates.length}</strong> dates. Select which ones to save:
-                </span>
-                <div className="space-x-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                <div className="flex items-center gap-2">
+                  <span>
+                    Found <strong className="text-slate-900">{extractedCandidates.length}</strong> dates.
+                  </span>
+                  {usedOcrForLastPdf && (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 font-semibold text-[10px]">
+                      Hindi + English OCR Applied
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  {lastPdfFile && !usedOcrForLastPdf && (
+                    <button
+                      type="button"
+                      onClick={() => runBrowserHindiOcr(lastPdfFile, extractedCandidates)}
+                      disabled={uploadingPdf}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-950 font-semibold border border-amber-300 transition-colors cursor-pointer disabled:opacity-50"
+                      title="Use visual Hindi OCR if Hindi words look unclear"
+                    >
+                      <ScanText className="w-3.5 h-3.5" />
+                      <span>Fix Hindi via OCR</span>
+                    </button>
+                  )}
                   <button
                     onClick={() => setSelectedCandidates(new Array(extractedCandidates.length).fill(true))}
                     className="text-blue-900 font-bold hover:underline"
@@ -607,6 +771,7 @@ export const AcademicCalendarManager: React.FC = () => {
                         </td>
                         <td className="px-3 py-2">
                           <select
+                            aria-label={`Holiday category for ${c.title}`}
                             value={c.type}
                             onChange={(e) => {
                               const updated = [...extractedCandidates];
@@ -658,7 +823,15 @@ export const AcademicCalendarManager: React.FC = () => {
 
       {/* Manual Add Single Holiday Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add Single Academic Holiday"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowAddModal(false);
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs"
+        >
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
             <div className="px-6 py-4 bg-gradient-to-r from-blue-950 to-slate-900 text-white flex items-center justify-between">
               <h3 className="font-bold text-base font-serif flex items-center gap-2">
@@ -666,8 +839,10 @@ export const AcademicCalendarManager: React.FC = () => {
                 <span>Add Single Holiday</span>
               </h3>
               <button
+                type="button"
+                aria-label="Close Add Holiday Modal"
                 onClick={() => setShowAddModal(false)}
-                className="text-slate-300 hover:text-white text-lg font-bold p-1"
+                className="text-slate-300 hover:text-white text-lg font-bold p-1.5 rounded-lg hover:bg-white/10 cursor-pointer"
               >
                 ×
               </button>
@@ -675,10 +850,12 @@ export const AcademicCalendarManager: React.FC = () => {
 
             <form onSubmit={handleManualAdd} className="p-6 space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-800 mb-1">
+                <label htmlFor="holiday-title-input" className="block text-xs font-semibold text-slate-800 mb-1">
                   Holiday / Occasion Title *
                 </label>
                 <input
+                  id="holiday-title-input"
+                  name="title"
                   type="text"
                   required
                   placeholder="e.g. Mahavir Jayanti, College Foundation Day"
@@ -690,10 +867,12 @@ export const AcademicCalendarManager: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-800 mb-1">
+                  <label htmlFor="holiday-date-input" className="block text-xs font-semibold text-slate-800 mb-1">
                     Date *
                   </label>
                   <input
+                    id="holiday-date-input"
+                    name="date"
                     type="date"
                     required
                     value={newDate}
@@ -703,10 +882,12 @@ export const AcademicCalendarManager: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-800 mb-1">
+                  <label htmlFor="holiday-category-select" className="block text-xs font-semibold text-slate-800 mb-1">
                     Category *
                   </label>
                   <select
+                    id="holiday-category-select"
+                    name="type"
                     value={newType}
                     onChange={(e) => setNewType(e.target.value as AcademicHoliday['type'])}
                     className="w-full text-xs px-3 py-2 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-900 text-slate-900 bg-white"
@@ -720,10 +901,12 @@ export const AcademicCalendarManager: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-800 mb-1">
+                <label htmlFor="holiday-desc-input" className="block text-xs font-semibold text-slate-800 mb-1">
                   Description / Remarks (Optional)
                 </label>
                 <input
+                  id="holiday-desc-input"
+                  name="description"
                   type="text"
                   placeholder="e.g. University closed for academic teaching"
                   value={newDescription}

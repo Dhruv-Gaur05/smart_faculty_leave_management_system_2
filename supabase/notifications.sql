@@ -33,7 +33,12 @@ DROP POLICY IF EXISTS "Users can update own notifications" ON notifications;
 CREATE POLICY "Users can update own notifications" ON notifications
     FOR UPDATE TO authenticated USING (auth.uid() = user_id);
 
--- Policy: Service role or functions can insert notifications
+-- Policy: Service role (bypassing RLS) or authorized staff/self can insert notifications
 DROP POLICY IF EXISTS "Service role can insert notifications" ON notifications;
-CREATE POLICY "Service role can insert notifications" ON notifications
-    FOR INSERT TO authenticated WITH CHECK (true);
+DROP POLICY IF EXISTS "Authorized staff or self can insert notifications" ON notifications;
+CREATE POLICY "Authorized staff or self can insert notifications" ON notifications
+    FOR INSERT TO authenticated
+    WITH CHECK (
+        auth.uid() = user_id
+        OR EXISTS (SELECT 1 FROM profiles WHERE id = auth.uid() AND role IN ('admin', 'hod'))
+    );

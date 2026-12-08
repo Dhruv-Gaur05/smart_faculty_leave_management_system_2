@@ -321,9 +321,16 @@ export async function assignDepartmentHod(
 /**
  * Check if server-side user provisioning (SUPABASE_SERVICE_ROLE_KEY) is ready
  */
-export async function checkUserProvisioningStatus(): Promise<boolean> {
+export async function checkUserProvisioningStatus(accessToken?: string): Promise<boolean> {
+  if (!accessToken) return false;
   try {
-    const res = await fetch('/api/users/create', { method: 'GET', cache: 'no-store' });
+    const res = await fetch('/api/users/create', {
+      method: 'GET',
+      cache: 'no-store',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
     if (!res.ok) return false;
     const data = (await res.json()) as { serviceRoleConfigured?: boolean };
     return Boolean(data.serviceRoleConfigured);
@@ -542,32 +549,25 @@ export async function getAdminSystemStats(): Promise<AdminSystemStats> {
   }
 
   try {
-    const { count: deptCount } = await supabase
-      .from('departments')
-      .select('id', { count: 'exact', head: true });
-
-    const { count: hodCount } = await supabase
-      .from('profiles')
-      .select('id', { count: 'exact', head: true })
-      .eq('role', 'hod');
-
-    const { count: facultyCount } = await supabase
-      .from('profiles')
-      .select('id', { count: 'exact', head: true })
-      .eq('role', 'faculty');
-
-    const { count: adminCount } = await supabase
-      .from('profiles')
-      .select('id', { count: 'exact', head: true })
-      .eq('role', 'admin');
-
     const todayStr = new Date().toISOString().split('T')[0];
-    const { count: leavesTodayCount } = await supabase
-      .from('leave_applications')
-      .select('id', { count: 'exact', head: true })
-      .eq('status', 'approved')
-      .lte('from_date', todayStr)
-      .gte('to_date', todayStr);
+    const [
+      { count: deptCount },
+      { count: hodCount },
+      { count: facultyCount },
+      { count: adminCount },
+      { count: leavesTodayCount },
+    ] = await Promise.all([
+      supabase.from('departments').select('id', { count: 'exact', head: true }),
+      supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'hod'),
+      supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'faculty'),
+      supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'admin'),
+      supabase
+        .from('leave_applications')
+        .select('id', { count: 'exact', head: true })
+        .eq('status', 'approved')
+        .lte('from_date', todayStr)
+        .gte('to_date', todayStr),
+    ]);
 
     return {
       totalDepartments: deptCount ?? 0,

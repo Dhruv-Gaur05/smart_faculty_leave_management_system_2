@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import {
   Printer,
@@ -45,6 +45,15 @@ export const LeaveSanctionOrderModal: React.FC<LeaveSanctionOrderModalProps> = (
 }) => {
   const printRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const dispatchRefNo = `ORD/ACAD/2026/LV-${leave.id.slice(0, 8).toUpperCase()}`;
@@ -68,20 +77,44 @@ export const LeaveSanctionOrderModal: React.FC<LeaveSanctionOrderModalProps> = (
 
   // HOD approval info from history if available
   const approvalAction = leave.approvalsHistory?.find((a) => a.action === 'approved');
+  const sanctionDateFormatted = approvalAction?.action_time
+    ? new Date(approvalAction.action_time).toLocaleDateString('en-GB', {
+        day: '2-digit',
+        month: 'long',
+        year: 'numeric',
+      })
+    : leave.appliedOn
+      ? new Date(leave.appliedOn).toLocaleDateString('en-GB', {
+          day: '2-digit',
+          month: 'long',
+          year: 'numeric',
+        })
+      : currentDateFormatted;
   const approvalTimestamp = approvalAction?.action_time
     ? new Date(approvalAction.action_time).toLocaleDateString('en-GB', {
         day: '2-digit',
         month: 'short',
         year: 'numeric',
       })
-    : currentDateFormatted;
+    : sanctionDateFormatted;
 
   const handlePrint = () => {
     window.print();
   };
 
+  const verificationStepNum = leave.contactDuringLeave ? 6 : 5;
+  const endorsementStepNum = leave.contactDuringLeave ? 7 : 6;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs overflow-y-auto">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Official University Leave Sanction Document"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/70 p-4 sm:p-6 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white print:static"
+    >
       {/* Container Box */}
       <div className="bg-white rounded-2xl max-w-4xl w-full shadow-2xl border border-slate-300 overflow-hidden flex flex-col max-h-[92vh] my-auto">
         {/* Top Modal Action Bar (Hidden during print) */}
@@ -103,8 +136,10 @@ export const LeaveSanctionOrderModal: React.FC<LeaveSanctionOrderModalProps> = (
               <span>Print / Save PDF</span>
             </Button>
             <button
+              type="button"
               onClick={onClose}
-              className="text-slate-400 hover:text-white p-1 rounded-lg transition-colors"
+              aria-label="Close Sanction Order Modal"
+              className="text-slate-300 hover:text-white p-1.5 rounded-lg transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -146,7 +181,7 @@ export const LeaveSanctionOrderModal: React.FC<LeaveSanctionOrderModalProps> = (
             </div>
             <div>
               <span className="text-slate-500 font-medium">Date of Sanction:</span>{' '}
-              <strong className="text-slate-900 font-bold">{currentDateFormatted}</strong>
+              <strong className="text-slate-900 font-bold">{sanctionDateFormatted}</strong>
             </div>
           </div>
 
@@ -193,7 +228,7 @@ export const LeaveSanctionOrderModal: React.FC<LeaveSanctionOrderModalProps> = (
                 <tr className="bg-slate-50/70">
                   <td className="px-4 py-2.5 font-bold text-slate-700">3. Total Sanctioned Duration</td>
                   <td className="px-4 py-2.5 font-bold text-emerald-900">
-                    {leave.totalDays} {leave.totalDays === 1 ? 'Working Day' : 'Working Days'}
+                    {leave.totalDays} {leave.totalDays === 1 ? 'Calendar Day' : 'Calendar Days'}
                   </td>
                 </tr>
                 <tr>
@@ -207,7 +242,7 @@ export const LeaveSanctionOrderModal: React.FC<LeaveSanctionOrderModalProps> = (
                   </tr>
                 )}
                 <tr>
-                  <td className="px-4 py-2.5 font-bold text-slate-700">6. Verification Status</td>
+                  <td className="px-4 py-2.5 font-bold text-slate-700">{verificationStepNum}. Verification Status</td>
                   <td className="px-4 py-2.5">
                     <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-950 border border-emerald-300">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
@@ -217,7 +252,7 @@ export const LeaveSanctionOrderModal: React.FC<LeaveSanctionOrderModalProps> = (
                 </tr>
                 {leave.hodComment && (
                   <tr className="bg-slate-50/70">
-                    <td className="px-4 py-2.5 font-bold text-slate-700">7. HOD Approval Endorsement</td>
+                    <td className="px-4 py-2.5 font-bold text-slate-700">{endorsementStepNum}. HOD Approval Endorsement</td>
                     <td className="px-4 py-2.5 text-slate-800 italic">&ldquo;{leave.hodComment}&rdquo;</td>
                   </tr>
                 )}

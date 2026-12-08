@@ -1,4 +1,5 @@
-import { LeaveReportFilter, LeaveReportRecord } from '@/types';
+import { createClient } from '@supabase/supabase-js';
+import { LeaveReportFilter, LeaveReportRecord, LeaveReportStats } from '@/types';
 import { isServiceRoleConfigured } from '@/lib/supabase/server-admin';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -120,18 +121,6 @@ const DEMO_LEAVE_RECORDS: LeaveReportRecord[] = [
   },
 ];
 
-export interface LeaveReportStats {
-  totalApplications: number;
-  approvedCount: number;
-  rejectedCount: number;
-  pendingCount: number;
-  clarificationCount: number;
-  totalLeaveDays: number;
-  totalWorkingDays: number;
-  categoryBreakdown: Record<string, number>;
-  departmentBreakdown: Record<string, number>;
-}
-
 interface InternalReportRecord extends LeaveReportRecord {
   departmentId?: string | null;
 }
@@ -139,18 +128,34 @@ interface InternalReportRecord extends LeaveReportRecord {
 /**
  * Fetch and filter leave report applications
  */
-export async function getLeaveReportData(filters: LeaveReportFilter): Promise<{
+export async function getLeaveReportData(
+  filters: LeaveReportFilter,
+  accessToken?: string,
+  fallbackDepartmentName?: string
+): Promise<{
   records: LeaveReportRecord[];
   stats: LeaveReportStats;
 }> {
   let records: InternalReportRecord[] = [];
   let loadedFromSupabase = false;
 
-  // 1. Fetch from Supabase when service role is configured
-  if (isServiceRoleConfigured()) {
+  const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/rest\/v1\/?$/, '').replace(/\/+$/, '');
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+  const hasPublicSupabase = Boolean(supabaseUrl && supabaseAnonKey && !supabaseUrl.includes('placeholder'));
+
+  // 1. Fetch from Supabase (via service role if configured, or caller's authenticated JWT session)
+  if (isServiceRoleConfigured() || (hasPublicSupabase && accessToken)) {
     try {
-      const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
-      const client = getSupabaseAdminClient();
+      let client;
+      if (isServiceRoleConfigured()) {
+        const { getSupabaseAdminClient } = await import('@/lib/supabase/server-admin');
+        client = getSupabaseAdminClient();
+      } else {
+        client = createClient(supabaseUrl, supabaseAnonKey, {
+          auth: { persistSession: false, autoRefreshToken: false },
+          global: { headers: { Authorization: `Bearer ${accessToken}` } },
+        });
+      }
 
       let query = client
         .from('leave_applications')
@@ -168,7 +173,7 @@ export async function getLeaveReportData(filters: LeaveReportFilter): Promise<{
             employee_id,
             designation,
             department_id,
-            departments (
+            departments:department_id (
               department_name
             )
           ),
@@ -177,11 +182,7 @@ export async function getLeaveReportData(filters: LeaveReportFilter): Promise<{
           ),
           approvals (
             action,
-            action_time,
-            profiles:approver_id (
-              name,
-              role
-            )
+            action_time
           )
         `)
         .order('submitted_at', { ascending: false });
@@ -214,7 +215,6 @@ export async function getLeaveReportData(filters: LeaveReportFilter): Promise<{
           approvals?: Array<{
             action: string;
             action_time?: string;
-            profiles?: { name?: string; role?: string } | null;
           }>;
         }>).map((item) => {
           const prof = item.profiles || {};
@@ -234,7 +234,7 @@ export async function getLeaveReportData(filters: LeaveReportFilter): Promise<{
             totalDays: Number(item.days) || 1,
             workingDays: Number(item.days) || 1,
             status: item.status,
-            sanctionedBy: approvedEntry?.profiles?.name || undefined,
+            sanctionedBy: approvedEntry ? 'HOD Sanctioned' : undefined,
             reason: item.reason || '',
             appliedDate: item.submitted_at?.split('T')[0] || item.from_date,
             contactDuringLeave: item.contact_during_leave || '',
@@ -267,7 +267,13 @@ export async function getLeaveReportData(filters: LeaveReportFilter): Promise<{
   if (filters.departmentId && filters.departmentId !== 'all') {
     const deptFilter = filters.departmentId.trim();
     if (UUID_REGEX.test(deptFilter)) {
-      records = records.filter((r) => r.departmentId === deptFilter);
+      if (loadedFromSupabase) {
+        records = records.filter((r) => r.departmentId === deptFilter);
+      } else if (fallbackDepartmentName) {
+        records = records.filter((r) =>
+          r.department.toLowerCase().includes(fallbackDepartmentName.toLowerCase())
+        );
+      }
     } else {
       records = records.filter((r) =>
         r.department.toLowerCase().includes(deptFilter.toLowerCase())

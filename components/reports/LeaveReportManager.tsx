@@ -92,6 +92,7 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
       if (year) params.append('year', year);
       if (month) params.append('month', month);
       if (effectiveDepartment) params.append('departmentId', effectiveDepartment);
+      if (isHodScope && initialDepartment) params.append('departmentName', initialDepartment);
       if (leaveType) params.append('leaveTypeId', leaveType);
       if (status) params.append('status', status);
 
@@ -110,7 +111,7 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [year, month, effectiveDepartment, leaveType, status, accessToken, isLiveSupabase]);
+  }, [year, month, effectiveDepartment, isHodScope, initialDepartment, leaveType, status, accessToken, isLiveSupabase]);
 
   useEffect(() => {
     if (isLiveSupabase && !accessToken) return;
@@ -122,6 +123,7 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
         if (year) params.append('year', year);
         if (month) params.append('month', month);
         if (effectiveDepartment) params.append('departmentId', effectiveDepartment);
+        if (isHodScope && initialDepartment) params.append('departmentName', initialDepartment);
         if (leaveType) params.append('leaveTypeId', leaveType);
         if (status) params.append('status', status);
 
@@ -146,7 +148,7 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [year, month, effectiveDepartment, leaveType, status, accessToken, isLiveSupabase]);
+  }, [year, month, effectiveDepartment, isHodScope, initialDepartment, leaveType, status, accessToken, isLiveSupabase]);
 
   // Handle authenticated CSV download via Blob
   const handleExportCsv = async () => {
@@ -156,6 +158,7 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
       if (year) params.append('year', year);
       if (month) params.append('month', month);
       if (effectiveDepartment) params.append('departmentId', effectiveDepartment);
+      if (isHodScope && initialDepartment) params.append('departmentName', initialDepartment);
       if (leaveType) params.append('leaveTypeId', leaveType);
       if (status) params.append('status', status);
       params.append('format', 'csv');
@@ -208,7 +211,7 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
   return (
     <div className="space-y-6">
       {/* Top Banner & Control Bar */}
-      <div className="bg-gradient-to-r from-blue-950 via-slate-900 to-blue-900 text-white p-5 sm:p-6 rounded-2xl border border-slate-800 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-gradient-to-r from-blue-950 via-slate-900 to-blue-900 text-white p-5 sm:p-6 rounded-2xl border border-slate-800 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
@@ -225,7 +228,7 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Button
             type="button"
             variant="primary"
@@ -259,30 +262,30 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
         </div>
       </div>
 
-      {/* Aggregate Stats Summary Cards */}
-      {stats && (
+      {/* Aggregate Stats Summary Cards (with stable height skeleton during initial fetch) */}
+      {stats ? (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-            <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+            <div className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
               Total Applications
             </div>
             <div className="text-2xl font-bold font-mono text-slate-900 mt-1">
               {stats.totalApplications}
             </div>
-            <div className="text-[10px] text-slate-400 mt-0.5">
+            <div className="text-[10px] text-slate-600 mt-0.5">
               In selected reporting window
             </div>
           </div>
 
           <div className="bg-white p-4 rounded-xl border border-emerald-200/80 shadow-xs">
-            <div className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+            <div className="text-[11px] font-bold text-emerald-900 uppercase tracking-wider flex items-center gap-1">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
               Approved Leaves
             </div>
-            <div className="text-2xl font-bold font-mono text-emerald-700 mt-1">
+            <div className="text-2xl font-bold font-mono text-emerald-800 mt-1">
               {stats.approvedCount}
             </div>
-            <div className="text-[10px] text-emerald-600 mt-0.5">
+            <div className="text-[10px] text-emerald-800 mt-0.5">
               {stats.totalApplications > 0
                 ? `${Math.round((stats.approvedCount / stats.totalApplications) * 100)}% Sanction Rate`
                 : '0%'}
@@ -291,29 +294,38 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
 
           <div className="bg-white p-4 rounded-xl border border-blue-200/80 shadow-xs">
             <div className="text-[11px] font-bold text-blue-900 uppercase tracking-wider flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-blue-700" />
+              <Calendar className="w-3.5 h-3.5 text-blue-800" />
               Total Days Availed
             </div>
             <div className="text-2xl font-bold font-mono text-blue-900 mt-1">
               {stats.totalLeaveDays}
             </div>
-            <div className="text-[10px] text-slate-500 mt-0.5">
+            <div className="text-[10px] text-slate-700 mt-0.5">
               {stats.totalWorkingDays} deductible working days
             </div>
           </div>
 
           <div className="bg-white p-4 rounded-xl border border-amber-200/80 shadow-xs">
-            <div className="text-[11px] font-bold text-amber-800 uppercase tracking-wider flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-amber-600" />
+            <div className="text-[11px] font-bold text-amber-900 uppercase tracking-wider flex items-center gap-1">
+              <Clock className="w-3.5 h-3.5 text-amber-800" />
               Pending &amp; Review
             </div>
-            <div className="text-2xl font-bold font-mono text-amber-700 mt-1">
+            <div className="text-2xl font-bold font-mono text-amber-900 mt-1">
               {stats.pendingCount + stats.clarificationCount}
             </div>
-            <div className="text-[10px] text-slate-500 mt-0.5">
+            <div className="text-[10px] text-slate-700 mt-0.5">
               {stats.rejectedCount} requests turned down
             </div>
           </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4" aria-hidden="true">
+          {[0, 1, 2, 3].map((k) => (
+            <div key={k} className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs h-[96px] animate-pulse">
+              <div className="h-3 w-24 bg-slate-200 rounded mb-3" />
+              <div className="h-6 w-12 bg-slate-200 rounded" />
+            </div>
+          ))}
         </div>
       )}
 
@@ -330,9 +342,12 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
 
             {/* Search Box */}
             <div className="relative w-full md:w-72">
-              <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
+              <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-500" />
               <input
+                id="report-search-query"
+                name="reportSearch"
                 type="text"
+                aria-label="Search leave report records"
                 placeholder="Search faculty, ID, department..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
@@ -341,13 +356,15 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
             {/* Year Selector */}
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              <label htmlFor="report-filter-year" className="block text-[10px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                 Calendar Year
               </label>
               <select
+                id="report-filter-year"
+                aria-label="Calendar Year Filter"
                 value={year}
                 onChange={(e) => setYear(e.target.value)}
                 className="w-full text-xs px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-900"
@@ -361,10 +378,12 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
 
             {/* Month Selector */}
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              <label htmlFor="report-filter-month" className="block text-[10px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                 Month
               </label>
               <select
+                id="report-filter-month"
+                aria-label="Month Filter"
                 value={month}
                 onChange={(e) => setMonth(e.target.value)}
                 className="w-full text-xs px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-900"
@@ -387,10 +406,12 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
 
             {/* Department (If not locked to HOD scope) */}
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              <label htmlFor="report-filter-department" className="block text-[10px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                 Department
               </label>
               <select
+                id="report-filter-department"
+                aria-label="Department Filter"
                 disabled={isHodScope}
                 value={effectiveDepartment}
                 onChange={(e) => setDepartment(e.target.value)}
@@ -423,10 +444,12 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
 
             {/* Leave Category */}
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              <label htmlFor="report-filter-category" className="block text-[10px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                 Leave Category
               </label>
               <select
+                id="report-filter-category"
+                aria-label="Leave Category Filter"
                 value={leaveType}
                 onChange={(e) => setLeaveType(e.target.value)}
                 className="w-full text-xs px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-900"
@@ -442,10 +465,12 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
 
             {/* Status */}
             <div>
-              <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+              <label htmlFor="report-filter-status" className="block text-[10px] font-bold text-slate-700 uppercase tracking-wider mb-1">
                 Status
               </label>
               <select
+                id="report-filter-status"
+                aria-label="Status Filter"
                 value={status}
                 onChange={(e) => setStatus(e.target.value)}
                 className="w-full text-xs px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-900"
@@ -475,21 +500,21 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
         </div>
 
         {loading ? (
-          <div className="py-16 text-center text-slate-500 space-y-2">
+          <div className="min-h-[260px] py-16 text-center text-slate-600 space-y-2">
             <Loader2 className="w-8 h-8 animate-spin mx-auto text-blue-900" />
             <p className="text-xs">Compiling leave audit records...</p>
           </div>
         ) : filteredRecords.length === 0 ? (
-          <div className="py-16 text-center text-slate-500 space-y-2">
-            <FileText className="w-8 h-8 mx-auto text-slate-300" />
+          <div className="min-h-[220px] py-16 text-center text-slate-600 space-y-2">
+            <FileText className="w-8 h-8 mx-auto text-slate-400" />
             <p className="text-xs font-semibold text-slate-700">No leave records match the specified filters.</p>
-            <p className="text-[11px] text-slate-400">Try broadening your date or department filters above.</p>
+            <p className="text-[11px] text-slate-600">Try broadening your date or department filters above.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto -mx-6">
+          <div className="overflow-x-auto rounded-lg border border-slate-200">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-50 text-slate-700 border-b border-slate-200 font-bold uppercase text-[10px] tracking-wider">
+                <tr className="bg-slate-50 text-slate-800 border-b border-slate-200 font-bold uppercase text-[10px] tracking-wider">
                   <th className="py-3 px-4">S.No</th>
                   <th className="py-3 px-4">Faculty Details</th>
                   <th className="py-3 px-4">Department</th>
@@ -503,21 +528,21 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
               <tbody className="divide-y divide-slate-100">
                 {filteredRecords.map((r, idx) => (
                   <tr key={r.id || idx} className="hover:bg-blue-50/40 transition-colors">
-                    <td className="py-3 px-4 text-slate-500 font-mono text-[11px]">{idx + 1}</td>
+                    <td className="py-3 px-4 text-slate-600 font-mono text-[11px]">{idx + 1}</td>
                     <td className="py-3 px-4">
                       <div className="font-bold text-slate-900">{r.facultyName}</div>
-                      <div className="text-[11px] text-slate-500 font-mono">{r.employeeId}</div>
+                      <div className="text-[11px] text-slate-600 font-mono">{r.employeeId}</div>
                     </td>
                     <td className="py-3 px-4">
                       <span className="text-slate-800 font-medium">{r.department}</span>
-                      <span className="block text-[10px] text-slate-400">{r.designation}</span>
+                      <span className="block text-[10px] text-slate-600">{r.designation}</span>
                     </td>
                     <td className="py-3 px-4">
                       <span className="font-semibold text-blue-900">{r.leaveType}</span>
                     </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-700">
+                    <td className="py-3 px-4 font-mono text-[11px] text-slate-700 whitespace-nowrap">
                       <div>{r.fromDate}</div>
-                      <div className="text-[10px] text-slate-400">to {r.toDate}</div>
+                      <div className="text-[10px] text-slate-600">to {r.toDate}</div>
                     </td>
                     <td className="py-3 px-4 text-center font-mono font-bold text-slate-900">
                       {r.totalDays}
@@ -525,7 +550,7 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
                     <td className="py-3 px-4">
                       <Badge status={r.status} />
                     </td>
-                    <td className="py-3 px-4 text-right space-x-1.5">
+                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
                       {r.status === 'approved' && (
                         <>
                           <button
@@ -534,7 +559,7 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
                               setSelectedApp(r);
                               setIsSanctionModalOpen(true);
                             }}
-                            className="inline-flex items-center px-2 py-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded cursor-pointer transition-colors"
+                            className="inline-flex items-center px-2 py-1 text-[11px] font-semibold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded cursor-pointer transition-colors whitespace-nowrap"
                             title="Official Sanction Order"
                           >
                             Slip
@@ -545,7 +570,7 @@ export const LeaveReportManager: React.FC<LeaveReportManagerProps> = ({
                               setSelectedApp(r);
                               setIsGatePassModalOpen(true);
                             }}
-                            className="inline-flex items-center px-2 py-1 text-[11px] font-semibold text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded cursor-pointer transition-colors"
+                            className="inline-flex items-center px-2 py-1 text-[11px] font-semibold text-blue-900 bg-blue-50 hover:bg-blue-100 border border-blue-300 rounded cursor-pointer transition-colors whitespace-nowrap"
                             title="Campus Movement Gate Pass"
                           >
                             Gate Pass

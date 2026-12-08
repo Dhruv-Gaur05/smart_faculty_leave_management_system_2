@@ -4,6 +4,7 @@ import {
   isServiceRoleConfigured,
   verifyRequestCaller,
 } from '@/lib/supabase/server-admin';
+import { applyRateLimit } from '@/lib/security/rateLimit';
 
 interface ResetPasswordBody {
   email?: string;
@@ -22,6 +23,13 @@ interface ResetPasswordBody {
  */
 export async function POST(request: Request) {
   try {
+    const limited = applyRateLimit(request, {
+      scope: 'auth-reset-password',
+      maxRequests: 15,
+      windowMs: 60_000,
+    });
+    if (limited) return limited;
+
     const { caller, error: authError, status: authStatus } = await verifyRequestCaller(request);
     if (!caller || authError) {
       return NextResponse.json(

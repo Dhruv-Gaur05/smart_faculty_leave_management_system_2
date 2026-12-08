@@ -1,24 +1,39 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendBtuEmail } from '@/lib/email/service';
-import { isServiceRoleConfigured, verifyRequestCaller } from '@/lib/supabase/server-admin';
+import { verifyRequestCaller } from '@/lib/supabase/server-admin';
+import { isValidEmail } from '@/lib/security/fileValidation';
+import { applyRateLimit } from '@/lib/security/rateLimit';
 
 export async function POST(req: NextRequest) {
   try {
-    if (isServiceRoleConfigured()) {
-      const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
-      if (!caller || authError) {
-        return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
-      }
-      if (caller.profile.role !== 'admin') {
-        return NextResponse.json(
-          { success: false, error: 'Forbidden: Only administrators can run email diagnostics.' },
-          { status: 403 }
-        );
-      }
+    const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
+    if (!caller || authError) {
+      return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
+    }
+    if (caller.profile.role !== 'admin') {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Only administrators can run email diagnostics.' },
+        { status: 403 }
+      );
     }
 
+    const limited = applyRateLimit(req, {
+      scope: 'admin-email-test',
+      maxRequests: 10,
+      windowMs: 60_000,
+      subjectKey: caller.userId,
+    });
+    if (limited) return limited;
+
     const body = await req.json();
-    const email = body.email || 'admin@btu.ac.in';
+    const rawEmail = typeof body.email === 'string' && body.email.trim() ? body.email.trim() : caller.email;
+    if (!isValidEmail(rawEmail)) {
+      return NextResponse.json(
+        { success: false, error: 'Please provide a valid recipient email address.' },
+        { status: 400 }
+      );
+    }
+    const email = rawEmail;
 
     const testPayload = {
       toEmail: email,

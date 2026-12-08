@@ -51,6 +51,7 @@ export default function ApplyLeavePage() {
   const [toDate, setToDate] = useState<string>('');
   const [reason, setReason] = useState<string>('');
   const [contactDuringLeave, setContactDuringLeave] = useState<string>('');
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
 
   // Submission State
@@ -265,9 +266,20 @@ export default function ApplyLeavePage() {
       }
     }
 
-    // 8. Reason required & prevent empty submission
-    if (!reason || reason.trim().length === 0) {
+    // 8. Reason required, bounded, & document check
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) {
       setErrorMessage('Please provide an academic or personal reason for your leave application.');
+      return;
+    }
+    if (trimmedReason.length > 1000) {
+      setErrorMessage('Reason cannot exceed 1000 characters.');
+      return;
+    }
+    if (currentLeaveType?.requires_document && !selectedFile) {
+      setErrorMessage(
+        `${currentLeaveType.name} requires a supporting document (PDF, JPG, or PNG). Please attach one before submitting.`
+      );
       return;
     }
 
@@ -280,7 +292,7 @@ export default function ApplyLeavePage() {
         fromDate,
         toDate,
         days: calculatedDays,
-        reason: reason.trim(),
+        reason: trimmedReason,
         contactDuringLeave: contactDuringLeave.trim(),
       });
 
@@ -291,6 +303,26 @@ export default function ApplyLeavePage() {
       }
 
       if (data) {
+        // Upload supporting document if attached
+        if (selectedFile) {
+          const uploadForm = new FormData();
+          uploadForm.append('applicationId', data.id);
+          uploadForm.append('file', selectedFile);
+          const uploadRes = await fetch('/api/faculty/leave/attachment', {
+            method: 'POST',
+            headers: session?.access_token
+              ? { Authorization: `Bearer ${session.access_token}` }
+              : undefined,
+            body: uploadForm,
+          });
+          if (!uploadRes.ok) {
+            const uploadErr = (await uploadRes.json().catch(() => ({}))) as { error?: string };
+            setErrorMessage(
+              `Leave record (${data.id}) was created, but supporting document upload failed: ${uploadErr.error || 'Upload error'}`
+            );
+          }
+        }
+
         setSuccessMessage(
           `Leave application (ID: ${data.id}) submitted successfully! Your application is now Pending HOD review.`
         );
@@ -423,10 +455,10 @@ export default function ApplyLeavePage() {
               </div>
 
               {/* Leave Type and Dates Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                 {/* 1. Leave Type (Loaded from Supabase) */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+                  <label htmlFor="leave-type-select" className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
                     Leave Category <span className="text-rose-600">*</span>
                   </label>
                   {loadingTypes ? (
@@ -435,6 +467,8 @@ export default function ApplyLeavePage() {
                     </div>
                   ) : (
                     <select
+                      id="leave-type-select"
+                      name="leaveTypeId"
                       value={selectedTypeId}
                       onChange={(e) => setSelectedTypeId(e.target.value)}
                       required
@@ -469,10 +503,12 @@ export default function ApplyLeavePage() {
 
                 {/* 2. From Date */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+                  <label htmlFor="leave-from-date" className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
                     From Date <span className="text-rose-600">*</span>
                   </label>
                   <input
+                    id="leave-from-date"
+                    name="fromDate"
                     type="date"
                     required
                     min={todayStr}
@@ -481,15 +517,17 @@ export default function ApplyLeavePage() {
                     disabled={isSubmitting}
                     className="w-full py-2.5 px-3.5 text-xs border border-slate-300 focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 rounded-lg bg-white text-slate-900 font-medium shadow-2xs"
                   />
-                  <span className="text-[11px] text-slate-500 mt-1 block">First day of leave</span>
+                  <span className="text-[11px] text-slate-600 mt-1 block">First day of leave</span>
                 </div>
 
                 {/* 3. To Date */}
                 <div>
-                  <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+                  <label htmlFor="leave-to-date" className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
                     To Date <span className="text-rose-600">*</span>
                   </label>
                   <input
+                    id="leave-to-date"
+                    name="toDate"
                     type="date"
                     required
                     min={fromDate || todayStr}
@@ -498,7 +536,7 @@ export default function ApplyLeavePage() {
                     disabled={isSubmitting}
                     className="w-full py-2.5 px-3.5 text-xs border border-slate-300 focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 rounded-lg bg-white text-slate-900 font-medium shadow-2xs"
                   />
-                  <span className="text-[11px] text-slate-500 mt-1 block">Final day of leave</span>
+                  <span className="text-[11px] text-slate-600 mt-1 block">Final day of leave</span>
                 </div>
               </div>
 
@@ -586,11 +624,11 @@ export default function ApplyLeavePage() {
                         Official Leave Quota &amp; Usage Trace — {activeCategoryBalance.type}
                       </h3>
                     </div>
-                    <div className="flex items-center space-x-2">
-                      <span className="font-mono text-[10px] font-bold bg-blue-100 text-blue-900 px-2 py-0.5 rounded-md">
+                    <div className="flex items-center space-x-2 shrink-0">
+                      <span className="font-mono text-[10px] font-bold bg-blue-100 text-blue-900 px-2 py-0.5 rounded-md whitespace-nowrap">
                         {activeCategoryBalance.shortCode}
                       </span>
-                      <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider ${activeCategoryBalance.remaining > 0
+                      <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider whitespace-nowrap ${activeCategoryBalance.remaining > 0
                         ? 'bg-emerald-100 text-emerald-900'
                         : 'bg-rose-100 text-rose-900'
                         }`}>
@@ -826,11 +864,19 @@ export default function ApplyLeavePage() {
 
               {/* 5. Reason for Leave */}
               <div>
-                <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
-                  Academic Justification / Leave Purpose <span className="text-rose-600">*</span>
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label htmlFor="leave-reason" className="block text-xs font-bold text-slate-800 uppercase tracking-wider">
+                    Academic Justification / Leave Purpose <span className="text-rose-600">*</span>
+                  </label>
+                  <span className="text-[11px] font-mono text-slate-600">
+                    {reason.length} / 1000
+                  </span>
+                </div>
                 <textarea
+                  id="leave-reason"
+                  name="reason"
                   rows={4}
+                  maxLength={1000}
                   required
                   placeholder="State the academic justification clearly for HOD review (e.g. Attending conference paper presentation, medical appointment, examination evaluation)..."
                   value={reason}
@@ -838,19 +884,22 @@ export default function ApplyLeavePage() {
                   disabled={isSubmitting}
                   className="w-full p-3.5 text-xs border border-slate-300 focus:outline-none focus:border-blue-900 focus:ring-2 focus:ring-blue-100 rounded-lg bg-white text-slate-900 placeholder:text-slate-500 font-sans shadow-2xs"
                 />
-                <span className="text-[11px] text-slate-500 mt-1 block">
+                <span className="text-[11px] text-slate-600 mt-1 block">
                   This description is recorded permanently in the university leave registry.
                 </span>
               </div>
 
               {/* 6. Contact During Leave */}
               <div>
-                <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+                <label htmlFor="leave-contact" className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
                   Emergency Contact During Absence (Optional)
                 </label>
                 <div className="relative">
                   <input
+                    id="leave-contact"
+                    name="contactDuringLeave"
                     type="text"
+                    maxLength={150}
                     placeholder="e.g. Residential Address or Emergency Mobile (+91 98765 43210)"
                     value={contactDuringLeave}
                     onChange={(e) => setContactDuringLeave(e.target.value)}
@@ -864,10 +913,10 @@ export default function ApplyLeavePage() {
                 </p>
               </div>
 
-              {/* 7. Supporting Document Placeholder */}
+              {/* 7. Supporting Document Upload */}
               <div>
-                <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
-                  Supporting Documentation (Optional / Mandatory for Medical Leave)
+                <label htmlFor="leave-supporting-doc" className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+                  Supporting Documentation {currentLeaveType?.requires_document ? <span className="text-rose-600">* (Required)</span> : '(Optional)'}
                 </label>
                 <div className="border-2 border-dashed border-slate-300 rounded-xl p-5 bg-slate-50/80 text-center flex flex-col items-center justify-center space-y-2 hover:bg-slate-100/60 transition-colors">
                   <UploadCloud className="w-8 h-8 text-blue-900/70" />
@@ -877,24 +926,59 @@ export default function ApplyLeavePage() {
                   <span className="text-[11px] text-slate-600 font-medium">
                     Supports PDF, JPG, or PNG documents up to 5MB
                   </span>
-                  <input
-                    type="file"
-                    accept=".pdf,.png,.jpg,.jpeg"
-                    disabled={isSubmitting}
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      if (file.size > 5 * 1024 * 1024) {
-                        setErrorMessage('Supporting document must not exceed 5MB.');
-                        e.target.value = '';
-                        setSelectedFileName(null);
-                        return;
-                      }
-                      setErrorMessage(null);
-                      setSelectedFileName(file.name);
-                    }}
-                    className="text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-slate-300 file:text-xs file:bg-white file:text-slate-800 hover:file:bg-slate-100 cursor-pointer pt-1"
-                  />
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <input
+                      id="leave-supporting-doc"
+                      name="supportingDocument"
+                      type="file"
+                      accept=".pdf,.png,.jpg,.jpeg"
+                      disabled={isSubmitting}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        if (file.size === 0) {
+                          setErrorMessage('The selected supporting document is empty (0 bytes).');
+                          e.target.value = '';
+                          setSelectedFile(null);
+                          setSelectedFileName(null);
+                          return;
+                        }
+                        if (file.size > 5 * 1024 * 1024) {
+                          setErrorMessage('Supporting document must not exceed 5MB.');
+                          e.target.value = '';
+                          setSelectedFile(null);
+                          setSelectedFileName(null);
+                          return;
+                        }
+                        const ext = file.name.toLowerCase().split('.').pop() || '';
+                        if (!['pdf', 'png', 'jpg', 'jpeg'].includes(ext)) {
+                          setErrorMessage('Unsupported file type. Please choose a PDF, PNG, or JPG file.');
+                          e.target.value = '';
+                          setSelectedFile(null);
+                          setSelectedFileName(null);
+                          return;
+                        }
+                        setErrorMessage(null);
+                        setSelectedFile(file);
+                        setSelectedFileName(file.name);
+                      }}
+                      className="text-xs text-slate-700 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-slate-300 file:text-xs file:bg-white file:text-slate-800 hover:file:bg-slate-100 cursor-pointer"
+                    />
+                    {selectedFile && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedFile(null);
+                          setSelectedFileName(null);
+                          const input = document.getElementById('leave-supporting-doc') as HTMLInputElement | null;
+                          if (input) input.value = '';
+                        }}
+                        className="px-2.5 py-1.5 text-xs font-semibold text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-md cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
                 </div>
                 {currentLeaveType?.requires_document && (
                   <p className="text-[11px] text-amber-900 font-bold mt-2 flex items-center gap-1.5 bg-amber-50 p-2 rounded-lg border border-amber-200">

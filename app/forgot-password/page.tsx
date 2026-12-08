@@ -67,9 +67,9 @@ export default function ForgotPasswordPage() {
           <div className="w-13 h-13 rounded-2xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center mx-auto mb-3 text-amber-300 shadow-xs">
             <KeyRound className="w-7 h-7" />
           </div>
-          <h2 className="text-lg font-bold uppercase tracking-wider font-serif">
+          <h1 className="text-lg font-bold uppercase tracking-wider font-serif">
             Password Recovery
-          </h2>
+          </h1>
           <p className="text-xs text-blue-200 mt-1">
             Institutional Account Access Assistance
           </p>
@@ -113,13 +113,16 @@ export default function ForgotPasswordPage() {
           {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
+              <label htmlFor="forgot-email" className="block text-xs font-bold text-slate-800 uppercase tracking-wider mb-1.5">
                 Registered Institutional Email <span className="text-rose-600">*</span>
               </label>
               <div className="relative">
                 <input
+                  id="forgot-email"
+                  name="email"
                   type="email"
                   required
+                  autoComplete="email"
                   placeholder="name@university.edu"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}

@@ -6,25 +6,24 @@ import {
   markAllUserNotificationsAsRead,
 } from '@/lib/supabase/notifications';
 import { isServiceRoleConfigured, verifyRequestCaller } from '@/lib/supabase/server-admin';
+import { applyRateLimit } from '@/lib/security/rateLimit';
 
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     let userId = searchParams.get('userId');
 
-    if (isServiceRoleConfigured()) {
-      const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
-      if (!caller || authError) {
-        return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
-      }
-      if (userId && userId !== caller.userId && caller.profile.role !== 'admin') {
-        return NextResponse.json(
-          { success: false, error: 'Forbidden: Cannot read another user’s notifications.' },
-          { status: 403 }
-        );
-      }
-      userId = userId || caller.userId;
+    const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
+    if (!caller || authError) {
+      return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
     }
+    if (userId && userId !== caller.userId && caller.profile.role !== 'admin') {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Cannot read another user’s notifications.' },
+        { status: 403 }
+      );
+    }
+    userId = userId || caller.userId;
 
     if (!userId) {
       return NextResponse.json(
@@ -46,18 +45,24 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    if (isServiceRoleConfigured()) {
-      const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
-      if (!caller || authError) {
-        return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
-      }
-      if (caller.profile.role !== 'admin' && caller.profile.role !== 'hod') {
-        return NextResponse.json(
-          { success: false, error: 'Forbidden: Insufficient privileges to create system notifications.' },
-          { status: 403 }
-        );
-      }
+    const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
+    if (!caller || authError) {
+      return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
     }
+    if (caller.profile.role !== 'admin' && caller.profile.role !== 'hod') {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden: Insufficient privileges to create system notifications.' },
+        { status: 403 }
+      );
+    }
+
+    const limited = applyRateLimit(req, {
+      scope: 'notifications-create',
+      maxRequests: 30,
+      windowMs: 60_000,
+      subjectKey: caller.userId,
+    });
+    if (limited) return limited;
 
     const body = await req.json();
     const { userId, title, message, type, actionUrl, metadata } = body;
@@ -90,24 +95,24 @@ export async function POST(req: NextRequest) {
 
 export async function PATCH(req: NextRequest) {
   try {
-    let scopedUserId: string | undefined;
-
-    if (isServiceRoleConfigured()) {
-      const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
-      if (!caller || authError) {
-        return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
-      }
-      scopedUserId = caller.userId;
+    const { caller, error: authError, status: authStatus } = await verifyRequestCaller(req);
+    if (!caller || authError) {
+      return NextResponse.json({ success: false, error: authError || 'Unauthorized' }, { status: authStatus });
     }
+    const scopedUserId = caller.userId;
 
     const body = await req.json();
-    const { id, markAll, userId } = body;
+    const { id, markAll } = body;
 
-    if (markAll && (scopedUserId || userId)) {
-      await markAllUserNotificationsAsRead(scopedUserId || userId);
+    if (markAll && scopedUserId) {
+      await markAllUserNotificationsAsRead(scopedUserId);
       return NextResponse.json({ success: true, message: 'All notifications marked as read' });
     }
 
+    if (id && isServiceRoleConfigured()) {
+      await markNotificationAsRead(id, scopedUserId);
+      return NextResponse.json({ success: true, message: 'Notification marked as read' });
+    }
     if (id) {
       await markNotificationAsRead(id, scopedUserId);
       return NextResponse.json({ success: true, message: 'Notification marked as read' });

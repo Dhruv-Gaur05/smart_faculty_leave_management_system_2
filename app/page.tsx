@@ -1,7 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
 import { Card } from '@/components/ui/Card';
-import { Button } from '@/components/ui/Button';
 import {
   FileText,
   CheckSquare,
@@ -28,9 +27,9 @@ export default function HomePage() {
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
               Bikaner Technical University (BTU) • Academic Administration Portal
             </div>
-            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white uppercase font-serif">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white uppercase font-serif">
               Faculty Leave Management &amp; Approval System
-            </h2>
+            </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1.5 max-w-3xl leading-relaxed">
               Centralized platform for university teaching personnel, department heads (HODs), and executive administration. Submit leave requests, manage departmental teaching schedules, review academic justifications, and access institutional leave records.
             </p>
@@ -42,9 +41,9 @@ export default function HomePage() {
       <div>
         <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 pb-2 border-b border-slate-200 gap-2">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider font-serif">
+            <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider font-serif">
               Select Institutional Portal
-            </h3>
+            </h2>
             <p className="text-xs text-slate-600">Access your designated academic workplace using verified credentials</p>
           </div>
           <span className="self-start sm:self-auto text-[11px] font-medium text-blue-900 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">
@@ -63,16 +62,17 @@ export default function HomePage() {
                 <span className="text-[11px] font-bold text-blue-900 uppercase tracking-widest block">
                   Academic Teaching Staff
                 </span>
-                <h4 className="text-base font-bold text-slate-900 font-serif mt-0.5">Faculty Portal</h4>
+                <h3 className="text-base font-bold text-slate-900 font-serif mt-0.5">Faculty Portal</h3>
                 <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
                   Apply for Casual, Earned, Medical, or Duty Leave. Track real-time application decisions, upload documents, monitor quotas, and print approved gate passes.
                 </p>
               </div>
               <div className="pt-3 border-t border-slate-100 mt-auto">
-                <Link href="/faculty/dashboard">
-                  <Button variant="primary" className="w-full text-xs py-2.5 bg-blue-900 hover:bg-blue-950 font-bold">
-                    <span>Enter Faculty Portal</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
-                  </Button>
+                <Link
+                  href="/faculty/dashboard"
+                  className="inline-flex items-center justify-center w-full text-xs py-2.5 px-4 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-bold shadow-xs hover:shadow transition-all"
+                >
+                  <span>Enter Faculty Portal</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
                 </Link>
               </div>
             </div>
@@ -88,16 +88,17 @@ export default function HomePage() {
                 <span className="text-[11px] font-bold text-amber-900 uppercase tracking-widest block">
                   Department Leadership
                 </span>
-                <h4 className="text-base font-bold text-slate-900 font-serif mt-0.5">HOD Review Portal</h4>
+                <h3 className="text-base font-bold text-slate-900 font-serif mt-0.5">HOD Review Portal</h3>
                 <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
                   Evaluate department faculty requests, assess class schedules, sanction leaves, provide written institutional feedback, and onboard department educators.
                 </p>
               </div>
               <div className="pt-3 border-t border-slate-100 mt-auto">
-                <Link href="/hod/dashboard">
-                  <Button variant="primary" className="w-full text-xs py-2.5 bg-blue-900 hover:bg-blue-950 font-bold">
-                    <span>Enter HOD Portal</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
-                  </Button>
+                <Link
+                  href="/hod/dashboard"
+                  className="inline-flex items-center justify-center w-full text-xs py-2.5 px-4 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-bold shadow-xs hover:shadow transition-all"
+                >
+                  <span>Enter HOD Portal</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
                 </Link>
               </div>
             </div>
@@ -113,16 +114,17 @@ export default function HomePage() {
                 <span className="text-[11px] font-bold text-indigo-900 uppercase tracking-widest block">
                   Executive Governance
                 </span>
-                <h4 className="text-base font-bold text-slate-900 font-serif mt-0.5">Admin Management</h4>
+                <h3 className="text-base font-bold text-slate-900 font-serif mt-0.5">Admin Management</h3>
                 <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">
                   Configure university departments, appoint Heads of Department, govern institutional faculty rosters, and supervise registry audits and reports.
                 </p>
               </div>
               <div className="pt-3 border-t border-slate-100 mt-auto">
-                <Link href="/admin/dashboard">
-                  <Button variant="primary" className="w-full text-xs py-2.5 bg-blue-900 hover:bg-blue-950 font-bold">
-                    <span>Enter Admin Portal</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
-                  </Button>
+                <Link
+                  href="/admin/dashboard"
+                  className="inline-flex items-center justify-center w-full text-xs py-2.5 px-4 rounded-lg bg-blue-900 hover:bg-blue-950 text-white font-bold shadow-xs hover:shadow transition-all"
+                >
+                  <span>Enter Admin Portal</span> <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
                 </Link>
               </div>
             </div>

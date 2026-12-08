@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useRef, useEffect } from 'react';
 import { Button } from '@/components/ui/Button';
 import {
   Printer,
@@ -26,10 +26,16 @@ export interface PassSlipData {
   reason: string;
   status: string;
   appliedOn?: string;
+  approvedOn?: string;
   hodComment?: string;
   contactDuringLeave?: string;
   hodSignatureUrl?: string;
   facultySignatureUrl?: string;
+  approvalsHistory?: Array<{
+    action: string;
+    remarks?: string | null;
+    action_time?: string;
+  }>;
 }
 
 interface PrintablePassSlipModalProps {
@@ -45,24 +51,44 @@ export const PrintablePassSlipModal: React.FC<PrintablePassSlipModalProps> = ({
 }) => {
   const printRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   const handlePrint = () => {
     window.print();
   };
 
-  const passNumber = `BTU/GP/${new Date().getFullYear()}/${(leave.id || '0000').replace(/[^0-9]/g, '').slice(-4).padStart(4, '0') || '1024'}`;
-  const todayFormatted = new Date().toLocaleDateString('en-IN', {
+  const approvalAction = leave.approvalsHistory?.find((a) => a.action === 'approved');
+  const issueSource = leave.approvedOn || approvalAction?.action_time || leave.appliedOn;
+  const issueYear = issueSource ? new Date(issueSource).getFullYear() : new Date().getFullYear();
+  const passNumber = `BTU/GP/${issueYear}/${(leave.id || '0000').replace(/[^0-9]/g, '').slice(-4).padStart(4, '0') || '1024'}`;
+  const issueDateFormatted = (issueSource ? new Date(issueSource) : new Date()).toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white print:static print:inset-auto">
-      <div className="bg-white w-full max-w-3xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-8 print:border-none print:shadow-none print:my-0 print:max-w-none">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Official Campus Gate Pass / Movement Slip"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-start justify-center p-4 sm:p-6 bg-slate-950/75 backdrop-blur-xs overflow-y-auto print:p-0 print:bg-white print:static print:inset-auto"
+    >
+      <div className="bg-white w-full max-w-3xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-auto flex flex-col max-h-[92vh] print:border-none print:shadow-none print:my-0 print:max-w-none print:max-h-none print:overflow-visible">
         {/* Modal Controls (Hidden in Print) */}
-        <div className="px-6 py-3.5 bg-gradient-to-r from-blue-950 via-slate-900 to-blue-900 text-white flex items-center justify-between border-b border-slate-800 print:hidden">
+        <div className="px-6 py-3.5 bg-gradient-to-r from-blue-950 via-slate-900 to-blue-900 text-white flex items-center justify-between border-b border-slate-800 shrink-0 print:hidden">
           <div className="flex items-center space-x-2">
             <FileCheck2 className="w-5 h-5 text-amber-300" />
             <span className="font-bold text-sm tracking-wide font-serif">
@@ -81,8 +107,10 @@ export const PrintablePassSlipModal: React.FC<PrintablePassSlipModalProps> = ({
               Print Pass Slip
             </Button>
             <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+              aria-label="Close Gate Pass Modal"
+              className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -93,11 +121,11 @@ export const PrintablePassSlipModal: React.FC<PrintablePassSlipModalProps> = ({
         <div
           ref={printRef}
           id="printable-pass-slip"
-          className="p-6 sm:p-8 bg-white text-slate-900 space-y-6 print:p-6 print:space-y-4"
+          className="p-6 sm:p-8 bg-white text-slate-900 space-y-6 overflow-y-auto flex-1 print:p-6 print:space-y-4 print:overflow-visible"
         >
           {/* Header Banner */}
           <div className="border-b-2 border-slate-900 pb-4">
-            <div className="flex items-center justify-between gap-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-4">
                 <div className="w-16 h-16 sm:w-20 sm:h-20 shrink-0">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -123,9 +151,9 @@ export const PrintablePassSlipModal: React.FC<PrintablePassSlipModalProps> = ({
                 </div>
               </div>
 
-              {/* Barcode & Pass Serial */}
-              <div className="text-right shrink-0 hidden sm:block">
-                <div className="text-[10px] font-mono text-slate-500 uppercase tracking-wider">Gate Pass Token</div>
+              {/* Barcode & Pass Serial (Visible on mobile, tablet, desktop & print) */}
+              <div className="text-left sm:text-right shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 border-slate-200">
+                <div className="text-[10px] font-mono text-slate-600 uppercase tracking-wider">Gate Pass Token</div>
                 <div className="text-sm font-extrabold font-mono text-blue-950">{passNumber}</div>
                 {/* Visual barcode imitation */}
                 <div className="inline-block mt-1 bg-slate-900 px-2 py-1 rounded">
@@ -139,7 +167,7 @@ export const PrintablePassSlipModal: React.FC<PrintablePassSlipModalProps> = ({
                     ))}
                   </div>
                 </div>
-                <div className="text-[9px] font-mono text-slate-400 mt-0.5">SEC-VERIFIED-{leave.id || 'LV'}</div>
+                <div className="text-[9px] font-mono text-slate-600 mt-0.5">SEC-VERIFIED-{leave.id || 'LV'}</div>
               </div>
             </div>
           </div>
@@ -147,8 +175,8 @@ export const PrintablePassSlipModal: React.FC<PrintablePassSlipModalProps> = ({
           {/* Quick Meta Row */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs">
             <div>
-              <span className="block text-[10px] font-bold text-slate-500 uppercase">Issue Date</span>
-              <span className="font-semibold text-slate-800">{todayFormatted}</span>
+              <span className="block text-[10px] font-bold text-slate-600 uppercase">Issue / Approval Date</span>
+              <span className="font-semibold text-slate-800">{issueDateFormatted}</span>
             </div>
             <div>
               <span className="block text-[10px] font-bold text-slate-500 uppercase">Movement Window</span>
